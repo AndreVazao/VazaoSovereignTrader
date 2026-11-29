@@ -183,10 +183,15 @@ def build_runtime_inventory(
                 "mode": stat.S_IMODE(before_dir.st_mode),
                 "path": relative_dir,
             })
+            children = []
             with os.scandir(directory) as iterator:
-                children = sorted(iterator, key=lambda item: item.name)
-            if len(entries) + len(children) > _MAX_ENTRIES:
-                raise RuntimeAttestationError("runtime_inventory_entry_limit_exceeded")
+                for child in iterator:
+                    children.append(child)
+                    if len(entries) + len(children) > _MAX_ENTRIES:
+                        raise RuntimeAttestationError(
+                            "runtime_inventory_entry_limit_exceeded"
+                        )
+            children.sort(key=lambda item: item.name)
         except RuntimeAttestationError:
             raise
         except OSError:
