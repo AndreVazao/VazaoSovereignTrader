@@ -48,6 +48,10 @@ _SENSITIVE_SOURCE_ROOTS = tuple(
     )
 )
 
+# Bound recursive validation even when a caller supplies a hostile package tree.
+_MAX_RUNTIME_TREE_ENTRIES = 100_000
+_MAX_RUNTIME_TREE_FILE_BYTES = 2 * 1024 * 1024 * 1024
+
 
 @dataclass(frozen=True, slots=True)
 class RuntimeMount:
@@ -125,12 +129,17 @@ def _validate_directory_tree(path: Path, *, label: str) -> None:
     """Reject aliases and unsafe entries anywhere below an exposed directory."""
     _validate_directory(path, label=label)
     pending = [path]
+    scanned_entries = 0
+    scanned_file_bytes = 0
     while pending:
         current = pending.pop()
         try:
             entries = tuple(current.iterdir())
         except OSError:
             raise RuntimeManifestError(f"{label}_contents_not_accessible") from None
+        scanned_entries += len(entries)
+        if scanned_entries > _MAX_RUNTIME_TREE_ENTRIES:
+            raise RuntimeManifestError(f"{label}_entry_limit_exceeded")
         for entry in entries:
             try:
                 metadata = entry.lstat()
@@ -151,6 +160,9 @@ def _validate_directory_tree(path: Path, *, label: str) -> None:
                     raise RuntimeManifestError(
                         "runtime_directory_contains_hard_linked_file"
                     )
+                scanned_file_bytes += metadata.st_size
+                if scanned_file_bytes > _MAX_RUNTIME_TREE_FILE_BYTES:
+                    raise RuntimeManifestError(f"{label}_file_size_limit_exceeded")
                 if mode & (stat.S_IWGRP | stat.S_IWOTH):
                     raise RuntimeManifestError(
                         "runtime_directory_contains_writable_file"
@@ -224,12 +236,17 @@ def validate_protected_runtime(
 
         if directory_tree:
             pending = [canonical]
+            scanned_entries = 0
+            scanned_file_bytes = 0
             while pending:
                 directory = pending.pop()
                 try:
                     entries = tuple(directory.iterdir())
                 except OSError:
                     raise RuntimeManifestError(f"{label}_contents_not_accessible") from None
+                scanned_entries += len(entries)
+                if scanned_entries > _MAX_RUNTIME_TREE_ENTRIES:
+                    raise RuntimeManifestError(f"{label}_entry_limit_exceeded")
                 for entry in entries:
                     try:
                         metadata = entry.lstat()
@@ -247,6 +264,9 @@ def validate_protected_runtime(
                     elif stat.S_ISREG(mode):
                         if metadata.st_nlink != 1:
                             raise RuntimeManifestError(f"{label}_contains_hard_link")
+                        scanned_file_bytes += metadata.st_size
+                        if scanned_file_bytes > _MAX_RUNTIME_TREE_FILE_BYTES:
+                            raise RuntimeManifestError(f"{label}_file_size_limit_exceeded")
                     else:
                         raise RuntimeManifestError(f"{label}_contains_special_file")
 
