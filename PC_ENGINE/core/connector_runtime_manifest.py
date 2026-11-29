@@ -180,7 +180,13 @@ def validate_protected_runtime(
     if not isinstance(manifest, RuntimeManifest):
         raise RuntimeManifestError("runtime_manifest_required")
 
-    def validate_path(path: Path, *, label: str, directory_tree: bool = False) -> None:
+    # This public boundary must not trust a caller-constructed dataclass.
+    # Rebuild the canonical closure first so the executable itself, every
+    # declared mount and all destination constraints are checked before any
+    # ownership or launch decision is made.
+    revalidate_runtime_manifest(manifest)
+
+    def validate_path(path: Path, *, label: str, directory_tree: bool = False) -> None
         canonical = _canonical_path(path, label=label)
         current = canonical
         is_target = True
