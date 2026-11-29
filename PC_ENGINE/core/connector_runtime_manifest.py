@@ -175,10 +175,10 @@ def validate_protected_runtime(
     unprivileged service identity; it does not defend against a privileged
     root attacker.
     """
-    if isinstance(service_uid, bool) or not isinstance(service_uid, int) or service_uid == 0:
+    if isinstance(service_uid, bool) or not isinstance(service_uid, int):
+        raise RuntimeManifestError("sandbox_service_identity_invalid")
+    if service_uid == 0:
         raise RuntimeManifestError("sandbox_service_must_not_run_as_root")
-    if service_uid != os.geteuid():
-        raise RuntimeManifestError("sandbox_service_identity_mismatch")
     if not isinstance(manifest, RuntimeManifest):
         raise RuntimeManifestError("runtime_manifest_required")
 
@@ -187,6 +187,12 @@ def validate_protected_runtime(
     # declared mount and all destination constraints are checked before any
     # ownership or launch decision is made.
     revalidate_runtime_manifest(manifest)
+
+    effective_uid = getattr(os, "geteuid", None)
+    if not callable(effective_uid):
+        raise RuntimeManifestError("sandbox_service_identity_unavailable")
+    if service_uid != effective_uid():
+        raise RuntimeManifestError("sandbox_service_identity_mismatch")
 
     def validate_path(path: Path, *, label: str, directory_tree: bool = False) -> None:
         canonical = _canonical_path(path, label=label)
