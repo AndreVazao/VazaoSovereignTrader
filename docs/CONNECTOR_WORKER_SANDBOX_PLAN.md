@@ -1,7 +1,7 @@
 # Connector Worker Sandbox — implementation plan
 
-**Current status (2026-11-24):** PR #588 is merged on main at `8c36fb7c4316e63293e44de36df1bc383eaadc69`; this merge concerns synchronized L2 data quality and does not change the connector sandbox. The production supervisor still does not launch workers through the manifest-backed Bubblewrap path. Immutable authenticated runtime packaging, TOCTOU closure, provider-specific egress policy and Windows filesystem/network isolation remain blocked. Keep untrusted third-party connector execution disabled. The older PR #578 checkpoint below is historical evidence only.
-**Last reviewed:** 2026-11-24
+**Current status (2026-11-29):** `main` is `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 (`38196b0c42cb335b8579362d6114f8b0d8f889cf`) revalidates caller-supplied runtime manifests at the protected boundary and has passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and installer workflows. PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Cryptographic inventory attestation/key lifecycle, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
+**Last reviewed:** 2026-11-29
 **Historical base:** `05d4e7c9123e29780d26b12b56fba3f20d5440e7` (PR #577 merge commit; includes PR #576; not the current main SHA)
 
 ## Current enforced worker controls on main
