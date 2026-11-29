@@ -281,3 +281,44 @@ def test_inventory_enforces_total_file_bytes_before_hashing(runtime_tree, monkey
 
     with pytest.raises(RuntimeAttestationError, match="runtime_inventory_byte_limit_exceeded"):
         build_runtime_inventory(root, executable_relative_path="bin/python")
+
+
+
+def test_signer_rejects_malformed_inventory_before_signing(runtime_tree, signing_material):
+    root, executable = runtime_tree
+    private, _, _ = signing_material
+    inventory = build_runtime_inventory(root, executable_relative_path="bin/python")
+    malformed = dict(inventory)
+    malformed["entries"] = list(reversed(inventory["entries"]))
+
+    with pytest.raises(RuntimeAttestationError, match="runtime_inventory_entries_not_canonical"):
+        create_runtime_attestation(malformed, signing_key=private)
+
+
+def test_verifier_rejects_signed_noncanonical_inventory(runtime_tree, signing_material):
+    root, executable = runtime_tree
+    private, public, _ = signing_material
+    inventory = build_runtime_inventory(root, executable_relative_path="bin/python")
+    malformed = dict(inventory)
+    malformed["entries"] = list(reversed(inventory["entries"]))
+    envelope = create_runtime_attestation(inventory, signing_key=private)
+    envelope["inventory"] = malformed
+    envelope["signature"] = base64.b64encode(
+        private.sign(attestation_module._DOMAIN + attestation_module._canonical_json(malformed))
+    ).decode("ascii")
+
+    with pytest.raises(RuntimeAttestationError, match="runtime_inventory_entries_not_canonical"):
+        verify_runtime_attestation(
+            envelope, root, executable_relative_path="bin/python",
+            trusted_public_keys={runtime_key_id(public): public},
+        )
+
+
+def test_signer_rejects_inventory_file_size_overflow(runtime_tree, signing_material, monkeypatch):
+    root, _, = runtime_tree
+    private, _, _ = signing_material
+    inventory = build_runtime_inventory(root, executable_relative_path="bin/python")
+    monkeypatch.setattr(attestation_module, "_MAX_TOTAL_FILE_BYTES", 1)
+
+    with pytest.raises(RuntimeAttestationError, match="runtime_inventory_byte_limit_exceeded"):
+        create_runtime_attestation(inventory, signing_key=private)
