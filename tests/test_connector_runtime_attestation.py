@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 
 import pytest
+
+import PC_ENGINE.core.connector_runtime_attestation as attestation_module
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -263,3 +265,19 @@ def test_inventory_rejects_oversized_envelope(runtime_tree, signing_material):
             oversized, root, executable_relative_path="bin/python",
             trusted_public_keys=trust,
         )
+
+
+def test_inventory_enforces_global_entry_limit_during_discovery(runtime_tree, monkeypatch):
+    root, _ = runtime_tree
+    monkeypatch.setattr(attestation_module, "_MAX_ENTRIES", 5)
+
+    with pytest.raises(RuntimeAttestationError, match="runtime_inventory_entry_limit_exceeded"):
+        build_runtime_inventory(root, executable_relative_path="bin/python")
+
+
+def test_inventory_enforces_total_file_bytes_before_hashing(runtime_tree, monkeypatch):
+    root, _ = runtime_tree
+    monkeypatch.setattr(attestation_module, "_MAX_TOTAL_FILE_BYTES", 10)
+
+    with pytest.raises(RuntimeAttestationError, match="runtime_inventory_byte_limit_exceeded"):
+        build_runtime_inventory(root, executable_relative_path="bin/python")
