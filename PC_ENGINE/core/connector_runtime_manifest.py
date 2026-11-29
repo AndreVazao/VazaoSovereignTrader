@@ -177,6 +177,8 @@ def validate_protected_runtime(
     """
     if isinstance(service_uid, bool) or not isinstance(service_uid, int) or service_uid == 0:
         raise RuntimeManifestError("sandbox_service_must_not_run_as_root")
+    if service_uid != os.geteuid():
+        raise RuntimeManifestError("sandbox_service_identity_mismatch")
     if not isinstance(manifest, RuntimeManifest):
         raise RuntimeManifestError("runtime_manifest_required")
 
