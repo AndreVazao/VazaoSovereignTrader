@@ -17,6 +17,7 @@ def _isolate_sensitive_source_roots_for_test_runtime(monkeypatch, tmp_path):
     )
 
 from PC_ENGINE.core.connector_runtime_manifest import (
+    RuntimeManifest,
     RuntimeManifestError,
     RuntimeMount,
     build_runtime_manifest,
@@ -484,6 +485,24 @@ def test_runtime_manifest_rejects_alias_source_covered_by_directory_mount(tmp_pa
             ],
         )
 
+
+
+def test_protected_runtime_revalidates_caller_constructed_manifest(tmp_path):
+    executable = _executable(tmp_path / "python")
+    bwrap = _executable(tmp_path / "bwrap")
+    # An empty, caller-constructed manifest omits the executable mount.
+    # The protected validator must reject it before checking filesystem owners.
+    malformed = RuntimeManifest(executable=executable, mounts=())
+
+    with pytest.raises(
+        RuntimeManifestError,
+        match="runtime_manifest_mounts_invalid",
+    ):
+        validate_protected_runtime(
+            malformed,
+            service_uid=1000,
+            bwrap_binary=bwrap,
+        )
 
 
 def test_protected_runtime_rejects_root_service_identity(tmp_path):
