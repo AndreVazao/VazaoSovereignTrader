@@ -1,6 +1,6 @@
 # Connector Worker Sandbox — implementation plan
 
-**Current status (2026-11-29):** `main` is `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 HEAD `5cf51b5c96f6adcbd1ac753137c1ec8edf2aaf54` passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and installer workflows. Subsequent hardening now bounds runtime inventory enumeration globally (100,000 entries) and total scanned file bytes (2 GiB); those changes are on the current PR head and require fresh exact-head CI. PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Production trust-store provisioning/rotation, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
+**Current status (2026-11-29):** `main` is `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 HEAD `f9e6b71c453d1019a1c859a7554df33408c05d37` passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and Windows installer workflows (runs `46318811038`, `46318811058`, `46318811036` and `46318811035`; both Windows jobs succeeded). The Windows installer smoke test completed install, upgrade, launch, health, uninstall and Learning Vault preservation. PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Production trust-store provisioning/rotation, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
 **Last reviewed:** 2026-11-29
 **Historical base:** `05d4e7c9123e29780d26b12b56fba3f20d5440e7` (PR #577 merge commit; includes PR #576; not the current main SHA)
 
@@ -154,3 +154,15 @@ CI results are required before treating this prototype as validated. The latest 
 for global entry counting, aggregate byte limits, malformed field sets,
 noncanonical ordering and invalid signed documents. These changes are not
 considered validated until all required workflows pass on the resulting PR HEAD.
+
+
+## Exact-HEAD verification checkpoint — 2026-11-29 22:49 UTC
+
+Verified PR #607 HEAD `f9e6b71c453d1019a1c859a7554df33408c05d37` against base `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. All required workflows completed successfully on this exact HEAD:
+
+- [Python suite — run 46318811038](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811038): **PASS**.
+- [Linux Bubblewrap enforcement — run 46318811036](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811036): **PASS**.
+- [PAPER lifecycle and safety — run 46318811058](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811058): **PASS**.
+- [Windows EXE and installer — run 46318811035](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811035): **PASS** for both jobs. The installer smoke test completed install, upgrade, launch, health, uninstall and Learning Vault preservation; EXE and installer artifacts were uploaded.
+
+This confirms CI only. It does not establish physical Windows acceptance or close the sandbox TOCTOU, production trust-store, provider egress, Windows filesystem/network isolation or supervisor/ConnectorRegistry integration gates. PR #607 remains Draft; third-party connectors remain disabled.
