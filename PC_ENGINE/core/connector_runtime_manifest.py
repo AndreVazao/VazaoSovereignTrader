@@ -134,41 +134,40 @@ def _validate_directory_tree(path: Path, *, label: str) -> None:
     while pending:
         current = pending.pop()
         try:
-            entries = tuple(current.iterdir())
+            for entry in current.iterdir():
+                scanned_entries += 1
+                if scanned_entries > _MAX_RUNTIME_TREE_ENTRIES:
+                    raise RuntimeManifestError(f"{label}_entry_limit_exceeded")
+                try:
+                    metadata = entry.lstat()
+                except OSError:
+                    raise RuntimeManifestError(f"{label}_entry_not_accessible") from None
+                mode = metadata.st_mode
+                if stat.S_ISLNK(mode):
+                    raise RuntimeManifestError("runtime_directory_contains_symlink")
+                if stat.S_ISDIR(mode):
+                    if mode & (stat.S_IWGRP | stat.S_IWOTH):
+                        raise RuntimeManifestError(
+                            "runtime_directory_contains_writable_directory"
+                        )
+                    pending.append(entry)
+                    continue
+                if stat.S_ISREG(mode):
+                    if metadata.st_nlink != 1:
+                        raise RuntimeManifestError(
+                            "runtime_directory_contains_hard_linked_file"
+                        )
+                    scanned_file_bytes += metadata.st_size
+                    if scanned_file_bytes > _MAX_RUNTIME_TREE_FILE_BYTES:
+                        raise RuntimeManifestError(f"{label}_file_size_limit_exceeded")
+                    if mode & (stat.S_IWGRP | stat.S_IWOTH):
+                        raise RuntimeManifestError(
+                            "runtime_directory_contains_writable_file"
+                        )
+                    continue
+                raise RuntimeManifestError("runtime_directory_contains_special_file")
         except OSError:
             raise RuntimeManifestError(f"{label}_contents_not_accessible") from None
-        scanned_entries += len(entries)
-        if scanned_entries > _MAX_RUNTIME_TREE_ENTRIES:
-            raise RuntimeManifestError(f"{label}_entry_limit_exceeded")
-        for entry in entries:
-            try:
-                metadata = entry.lstat()
-            except OSError:
-                raise RuntimeManifestError(f"{label}_entry_not_accessible") from None
-            mode = metadata.st_mode
-            if stat.S_ISLNK(mode):
-                raise RuntimeManifestError("runtime_directory_contains_symlink")
-            if stat.S_ISDIR(mode):
-                if mode & (stat.S_IWGRP | stat.S_IWOTH):
-                    raise RuntimeManifestError(
-                        "runtime_directory_contains_writable_directory"
-                    )
-                pending.append(entry)
-                continue
-            if stat.S_ISREG(mode):
-                if metadata.st_nlink != 1:
-                    raise RuntimeManifestError(
-                        "runtime_directory_contains_hard_linked_file"
-                    )
-                scanned_file_bytes += metadata.st_size
-                if scanned_file_bytes > _MAX_RUNTIME_TREE_FILE_BYTES:
-                    raise RuntimeManifestError(f"{label}_file_size_limit_exceeded")
-                if mode & (stat.S_IWGRP | stat.S_IWOTH):
-                    raise RuntimeManifestError(
-                        "runtime_directory_contains_writable_file"
-                    )
-                continue
-            raise RuntimeManifestError("runtime_directory_contains_special_file")
 
 
 
@@ -241,34 +240,33 @@ def validate_protected_runtime(
             while pending:
                 directory = pending.pop()
                 try:
-                    entries = tuple(directory.iterdir())
+                    for entry in directory.iterdir():
+                        scanned_entries += 1
+                        if scanned_entries > _MAX_RUNTIME_TREE_ENTRIES:
+                            raise RuntimeManifestError(f"{label}_entry_limit_exceeded")
+                        try:
+                            metadata = entry.lstat()
+                        except OSError:
+                            raise RuntimeManifestError(f"{label}_entry_not_accessible") from None
+                        mode = metadata.st_mode
+                        if stat.S_ISLNK(mode):
+                            raise RuntimeManifestError(f"{label}_contains_symlink")
+                        if metadata.st_uid != 0:
+                            raise RuntimeManifestError(f"{label}_entry_not_root_owned")
+                        if mode & (stat.S_IWGRP | stat.S_IWOTH):
+                            raise RuntimeManifestError(f"{label}_entry_group_or_world_writable")
+                        if stat.S_ISDIR(mode):
+                            pending.append(entry)
+                        elif stat.S_ISREG(mode):
+                            if metadata.st_nlink != 1:
+                                raise RuntimeManifestError(f"{label}_contains_hard_link")
+                            scanned_file_bytes += metadata.st_size
+                            if scanned_file_bytes > _MAX_RUNTIME_TREE_FILE_BYTES:
+                                raise RuntimeManifestError(f"{label}_file_size_limit_exceeded")
+                        else:
+                            raise RuntimeManifestError(f"{label}_contains_special_file")
                 except OSError:
                     raise RuntimeManifestError(f"{label}_contents_not_accessible") from None
-                scanned_entries += len(entries)
-                if scanned_entries > _MAX_RUNTIME_TREE_ENTRIES:
-                    raise RuntimeManifestError(f"{label}_entry_limit_exceeded")
-                for entry in entries:
-                    try:
-                        metadata = entry.lstat()
-                    except OSError:
-                        raise RuntimeManifestError(f"{label}_entry_not_accessible") from None
-                    mode = metadata.st_mode
-                    if stat.S_ISLNK(mode):
-                        raise RuntimeManifestError(f"{label}_contains_symlink")
-                    if metadata.st_uid != 0:
-                        raise RuntimeManifestError(f"{label}_entry_not_root_owned")
-                    if mode & (stat.S_IWGRP | stat.S_IWOTH):
-                        raise RuntimeManifestError(f"{label}_entry_group_or_world_writable")
-                    if stat.S_ISDIR(mode):
-                        pending.append(entry)
-                    elif stat.S_ISREG(mode):
-                        if metadata.st_nlink != 1:
-                            raise RuntimeManifestError(f"{label}_contains_hard_link")
-                        scanned_file_bytes += metadata.st_size
-                        if scanned_file_bytes > _MAX_RUNTIME_TREE_FILE_BYTES:
-                            raise RuntimeManifestError(f"{label}_file_size_limit_exceeded")
-                    else:
-                        raise RuntimeManifestError(f"{label}_contains_special_file")
 
     for mount in manifest.mounts:
         validate_path(
