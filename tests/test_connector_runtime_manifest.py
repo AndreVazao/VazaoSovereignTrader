@@ -536,3 +536,24 @@ def test_protected_runtime_rejects_runtime_owned_by_service_user(tmp_path):
             service_uid=os.geteuid(),
             bwrap_binary=bwrap,
         )
+
+
+
+def test_protected_runtime_rejects_mismatched_service_identity(tmp_path):
+    if not hasattr(os, "geteuid"):
+        pytest.skip("service identity checks are POSIX-specific")
+    actual_uid = os.geteuid()
+    if actual_uid == 0:
+        pytest.skip("mismatched non-root identity test requires an unprivileged runner")
+    executable = _executable(tmp_path / "python")
+    bwrap = _executable(tmp_path / "bwrap")
+    manifest = build_runtime_manifest(executable)
+    with pytest.raises(
+        RuntimeManifestError,
+        match="sandbox_service_identity_mismatch",
+    ):
+        validate_protected_runtime(
+            manifest,
+            service_uid=actual_uid + 1,
+            bwrap_binary=bwrap,
+        )
