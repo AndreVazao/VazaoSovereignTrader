@@ -314,6 +314,26 @@ def test_verifier_rejects_signed_noncanonical_inventory(runtime_tree, signing_ma
         )
 
 
+
+@pytest.mark.parametrize("target", ["executable", "entry"])
+def test_signer_rejects_nul_bytes_in_inventory_paths(runtime_tree, signing_material, target):
+    root, _ = runtime_tree
+    private, _, _ = signing_material
+    inventory = build_runtime_inventory(root, executable_relative_path="bin/python")
+    malformed = dict(inventory)
+    malformed["entries"] = [dict(entry) for entry in inventory["entries"]]
+    if target == "executable":
+        malformed["executable"] = "bin/python\\x00"
+    else:
+        executable_entry = next(
+            entry for entry in malformed["entries"] if entry["path"] == "bin/python"
+        )
+        executable_entry["path"] = "bin/python\\x00"
+
+    with pytest.raises(RuntimeAttestationError):
+        create_runtime_attestation(malformed, signing_key=private)
+
+
 def test_signer_rejects_inventory_file_size_overflow(runtime_tree, signing_material, monkeypatch):
     root, _, = runtime_tree
     private, _, _ = signing_material
