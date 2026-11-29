@@ -557,3 +557,27 @@ def test_protected_runtime_rejects_mismatched_service_identity(tmp_path):
             service_uid=actual_uid + 1,
             bwrap_binary=bwrap,
         )
+
+
+
+def test_runtime_manifest_bounds_recursive_directory_entry_count(tmp_path, monkeypatch):
+    executable = _executable(tmp_path / "python")
+    runtime = tmp_path / "stdlib"
+    runtime.mkdir()
+    (runtime / "one.py").write_text("1", encoding="utf-8")
+    (runtime / "two.py").write_text("2", encoding="utf-8")
+    monkeypatch.setattr(runtime_manifest, "_MAX_RUNTIME_TREE_ENTRIES", 1)
+
+    with pytest.raises(RuntimeManifestError, match="runtime_directory_entry_limit_exceeded"):
+        build_runtime_manifest(executable, required_directories=[runtime])
+
+
+def test_runtime_manifest_bounds_recursive_directory_file_bytes(tmp_path, monkeypatch):
+    executable = _executable(tmp_path / "python")
+    runtime = tmp_path / "stdlib"
+    runtime.mkdir()
+    (runtime / "large.py").write_bytes(b"1234")
+    monkeypatch.setattr(runtime_manifest, "_MAX_RUNTIME_TREE_FILE_BYTES", 3)
+
+    with pytest.raises(RuntimeManifestError, match="runtime_directory_file_size_limit_exceeded"):
+        build_runtime_manifest(executable, required_directories=[runtime])
