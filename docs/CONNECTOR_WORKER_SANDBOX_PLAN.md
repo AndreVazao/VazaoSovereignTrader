@@ -129,9 +129,13 @@ root, records relative paths, file sizes, permission modes and SHA-256 content
 digests, then signs the RFC 8785 canonical inventory bytes with Ed25519.
 
 Verification requires a public key supplied by an external pinned trust store.
-The verifier rejects unknown or revoked key IDs, invalid signatures, duplicate
-JSON keys, symlinks, hard links, special files, writable entries, missing or
-additional files, content changes and permission drift. Inventory discovery is
+The signer and verifier now validate the inventory document structure before
+cryptographic use: exact field sets, normalized unique paths, deterministic
+entry ordering, valid file digests/modes/sizes, executable membership and
+aggregate size bounds. The verifier also rejects unknown or revoked key IDs,
+invalid signatures, duplicate JSON keys, symlinks, hard links, special files,
+writable entries, missing or additional files, content changes and permission
+drift. Inventory discovery is
 bounded to 100,000 total entries and 2 GiB of aggregate regular-file content;
 these limits are enforced while enumerating, before unbounded hashing can occur. The private signing key
 is not generated, persisted or shipped by the runtime module; it remains an
@@ -146,7 +150,7 @@ remain disabled until verification is enforced at the production launch
 boundary on each supported platform.
 
 The Linux sandbox CI workflow now includes the attestation tests. Exact-head
-CI results are required before treating this prototype as validated. The latest
-resource-limit hardening adds regression tests for global entry counting and
-aggregate byte limits; it is not considered validated until all required
-workflows pass on the resulting PR HEAD.
+CI results are required before treating this prototype as validated. The latest resource-limit and document-schema hardening adds regression tests
+for global entry counting, aggregate byte limits, malformed field sets,
+noncanonical ordering and invalid signed documents. These changes are not
+considered validated until all required workflows pass on the resulting PR HEAD.
