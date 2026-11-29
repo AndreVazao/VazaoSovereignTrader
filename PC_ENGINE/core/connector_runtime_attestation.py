@@ -12,6 +12,8 @@ import hashlib
 import json
 import os
 import stat
+
+import rfc8785
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
@@ -35,13 +37,7 @@ _MAX_ENVELOPE_BYTES = 16 * 1024 * 1024
 
 def _canonical_json(value: Any) -> bytes:
     try:
-        return json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        return rfc8785.dumps(value)
     except (TypeError, ValueError, UnicodeError):
         raise RuntimeAttestationError("runtime_inventory_not_canonicalizable") from None
 
