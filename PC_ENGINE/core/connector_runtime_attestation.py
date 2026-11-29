@@ -56,7 +56,7 @@ def _validate_inventory_document(inventory: Any) -> dict[str, Any]:
     if (
         not isinstance(executable, str)
         or not executable
-        or "\\x00" in executable
+        or "\x00" in executable
         or not isinstance(entries, list)
         or not entries
         or len(entries) > _MAX_ENTRIES
