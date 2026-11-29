@@ -85,7 +85,7 @@ def _validate_inventory_document(inventory: Any) -> dict[str, Any]:
         if (
             not isinstance(path, str)
             or not path
-            or "\\x00" in path
+            or "\x00" in path
             or not isinstance(mode, int)
             or isinstance(mode, bool)
             or mode < 0
