@@ -13,10 +13,10 @@ import json
 import os
 import stat
 
-import rfc8785
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
+from PC_ENGINE.core.canonical_json import canonicalize_json
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -37,8 +37,8 @@ _MAX_ENVELOPE_BYTES = 16 * 1024 * 1024
 
 def _canonical_json(value: Any) -> bytes:
     try:
-        return rfc8785.dumps(value)
-    except (TypeError, ValueError, UnicodeError):
+        return canonicalize_json(value)
+    except (TypeError, ValueError):
         raise RuntimeAttestationError("runtime_inventory_not_canonicalizable") from None
 
 
