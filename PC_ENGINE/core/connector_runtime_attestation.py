@@ -32,6 +32,7 @@ class RuntimeAttestationError(ValueError):
 _SCHEMA = "vst.runtime-inventory.v1"
 _DOMAIN = b"VST-CONNECTOR-RUNTIME-INVENTORY\x00v1\x00"
 _MAX_ENTRIES = 100_000
+_MAX_TOTAL_FILE_BYTES = 2 * 1024 * 1024 * 1024
 _MAX_ENVELOPE_BYTES = 16 * 1024 * 1024
 
 
@@ -165,6 +166,8 @@ def build_runtime_inventory(
     entries: list[dict[str, Any]] = []
     pending = [root]
     directory_snapshots: dict[str, tuple[int, int, int, int]] = {}
+    discovered_entries = 1  # Include the runtime root itself.
+    total_file_bytes = 0
 
     while pending:
         directory = pending.pop()
@@ -186,11 +189,12 @@ def build_runtime_inventory(
             children = []
             with os.scandir(directory) as iterator:
                 for child in iterator:
-                    children.append(child)
-                    if len(entries) + len(children) > _MAX_ENTRIES:
+                    discovered_entries += 1
+                    if discovered_entries > _MAX_ENTRIES:
                         raise RuntimeAttestationError(
                             "runtime_inventory_entry_limit_exceeded"
                         )
+                    children.append(child)
             children.sort(key=lambda item: item.name)
         except RuntimeAttestationError:
             raise
@@ -211,6 +215,9 @@ def build_runtime_inventory(
                 pending.append(path)
                 continue
             _check_mode(metadata, directory=False, label="runtime_inventory_file")
+            if metadata.st_size < 0 or total_file_bytes + metadata.st_size > _MAX_TOTAL_FILE_BYTES:
+                raise RuntimeAttestationError("runtime_inventory_byte_limit_exceeded")
+            total_file_bytes += metadata.st_size
             digest = _hash_file(path, metadata)
             entries.append({
                 "kind": "file",
