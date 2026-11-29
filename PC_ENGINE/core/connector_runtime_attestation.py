@@ -43,6 +43,95 @@ def _canonical_json(value: Any) -> bytes:
         raise RuntimeAttestationError("runtime_inventory_not_canonicalizable") from None
 
 
+def _validate_inventory_document(inventory: Any) -> dict[str, Any]:
+    """Reject malformed or ambiguous inventory documents before signing/verifying."""
+    if not isinstance(inventory, Mapping) or set(inventory) != {
+        "executable", "entries", "schema"
+    }:
+        raise RuntimeAttestationError("runtime_inventory_document_invalid")
+    if inventory.get("schema") != _SCHEMA:
+        raise RuntimeAttestationError("runtime_inventory_schema_invalid")
+    executable = inventory.get("executable")
+    entries = inventory.get("entries")
+    if (
+        not isinstance(executable, str)
+        or not executable
+        or "\\x00" in executable
+        or not isinstance(entries, list)
+        or not entries
+        or len(entries) > _MAX_ENTRIES
+    ):
+        raise RuntimeAttestationError("runtime_inventory_document_invalid")
+
+    previous_path: str | None = None
+    seen: set[str] = set()
+    executable_entry: dict[str, Any] | None = None
+    total_bytes = 0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise RuntimeAttestationError("runtime_inventory_entry_invalid")
+        kind = entry.get("kind")
+        expected_keys = (
+            {"kind", "mode", "path"}
+            if kind == "directory"
+            else {"kind", "mode", "path", "sha256", "size"}
+            if kind == "file"
+            else set()
+        )
+        if not expected_keys or set(entry) != expected_keys:
+            raise RuntimeAttestationError("runtime_inventory_entry_invalid")
+        path = entry.get("path")
+        mode = entry.get("mode")
+        if (
+            not isinstance(path, str)
+            or not path
+            or "\\x00" in path
+            or not isinstance(mode, int)
+            or isinstance(mode, bool)
+            or mode < 0
+            or mode > 0o7777
+        ):
+            raise RuntimeAttestationError("runtime_inventory_entry_invalid")
+        parsed_path = PurePosixPath(path)
+        if (
+            parsed_path.is_absolute()
+            or parsed_path.as_posix() != path
+            or any(part in {"", ".", ".."} for part in parsed_path.parts)
+            or (path == "." and kind != "directory")
+        ):
+            raise RuntimeAttestationError("runtime_inventory_path_not_normalized")
+        if path in seen or (previous_path is not None and path <= previous_path):
+            raise RuntimeAttestationError("runtime_inventory_entries_not_canonical")
+        seen.add(path)
+        previous_path = path
+
+        if kind == "file":
+            size = entry.get("size")
+            digest = entry.get("sha256")
+            if (
+                not isinstance(size, int)
+                or isinstance(size, bool)
+                or size < 0
+                or not isinstance(digest, str)
+                or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)
+            ):
+                raise RuntimeAttestationError("runtime_inventory_file_metadata_invalid")
+            total_bytes += size
+            if total_bytes > _MAX_TOTAL_FILE_BYTES:
+                raise RuntimeAttestationError("runtime_inventory_byte_limit_exceeded")
+        if path == executable:
+            executable_entry = entry
+
+    if (
+        executable_entry is None
+        or executable_entry["kind"] != "file"
+        or not executable_entry["mode"] & 0o111
+    ):
+        raise RuntimeAttestationError("runtime_inventory_executable_invalid")
+    return dict(inventory)
+
+
 def _raw_public_key(key: Ed25519PublicKey) -> bytes:
     return key.public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -264,13 +353,12 @@ def create_runtime_attestation(
     """Sign an already-built inventory using an offline release private key."""
     if not isinstance(signing_key, Ed25519PrivateKey):
         raise RuntimeAttestationError("runtime_signing_key_invalid")
-    if not isinstance(inventory, Mapping) or inventory.get("schema") != _SCHEMA:
-        raise RuntimeAttestationError("runtime_inventory_schema_invalid")
-    canonical = _canonical_json(dict(inventory))
+    validated_inventory = _validate_inventory_document(inventory)
+    canonical = _canonical_json(validated_inventory)
     public_key = _raw_public_key(signing_key.public_key())
     signature = signing_key.sign(_DOMAIN + canonical)
     return {
-        "inventory": dict(inventory),
+        "inventory": validated_inventory,
         "key_id": runtime_key_id(public_key),
         "schema": _SCHEMA,
         "signature": base64.b64encode(signature).decode("ascii"),
@@ -323,12 +411,13 @@ def verify_runtime_attestation(
         raise RuntimeAttestationError("runtime_attestation_signer_untrusted")
     if runtime_key_id(raw_public) != key_id:
         raise RuntimeAttestationError("runtime_attestation_trust_store_key_mismatch")
+    validated_inventory = _validate_inventory_document(parsed["inventory"])
     try:
         signature = base64.b64decode(parsed["signature"], validate=True)
         public_key = Ed25519PublicKey.from_public_bytes(raw_public)
         public_key.verify(
             signature,
-            _DOMAIN + _canonical_json(parsed["inventory"]),
+            _DOMAIN + _canonical_json(validated_inventory),
         )
     except (InvalidSignature, ValueError, TypeError):
         raise RuntimeAttestationError("runtime_attestation_signature_invalid") from None
