@@ -186,7 +186,7 @@ def validate_protected_runtime(
     # ownership or launch decision is made.
     revalidate_runtime_manifest(manifest)
 
-    def validate_path(path: Path, *, label: str, directory_tree: bool = False) -> None
+    def validate_path(path: Path, *, label: str, directory_tree: bool = False) -> None:
         canonical = _canonical_path(path, label=label)
         current = canonical
         is_target = True
