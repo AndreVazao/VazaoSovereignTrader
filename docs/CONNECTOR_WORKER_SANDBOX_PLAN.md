@@ -1,6 +1,6 @@
 # Connector Worker Sandbox — implementation plan
 
-**Current status (2026-11-29):** `main` is `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 (`38196b0c42cb335b8579362d6114f8b0d8f889cf`) revalidates caller-supplied runtime manifests at the protected boundary and has passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and installer workflows. PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Cryptographic inventory attestation/key lifecycle, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
+**Current status (2026-11-29):** `main` is `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 HEAD `5cf51b5c96f6adcbd1ac753137c1ec8edf2aaf54` passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and installer workflows. Subsequent hardening now bounds runtime inventory enumeration globally (100,000 entries) and total scanned file bytes (2 GiB); those changes are on the current PR head and require fresh exact-head CI. PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Production trust-store provisioning/rotation, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
 **Last reviewed:** 2026-11-29
 **Historical base:** `05d4e7c9123e29780d26b12b56fba3f20d5440e7` (PR #577 merge commit; includes PR #576; not the current main SHA)
 
@@ -131,7 +131,9 @@ digests, then signs the RFC 8785 canonical inventory bytes with Ed25519.
 Verification requires a public key supplied by an external pinned trust store.
 The verifier rejects unknown or revoked key IDs, invalid signatures, duplicate
 JSON keys, symlinks, hard links, special files, writable entries, missing or
-additional files, content changes and permission drift. The private signing key
+additional files, content changes and permission drift. Inventory discovery is
+bounded to 100,000 total entries and 2 GiB of aggregate regular-file content;
+these limits are enforced while enumerating, before unbounded hashing can occur. The private signing key
 is not generated, persisted or shipped by the runtime module; it remains an
 offline release-authority responsibility.
 
@@ -144,4 +146,7 @@ remain disabled until verification is enforced at the production launch
 boundary on each supported platform.
 
 The Linux sandbox CI workflow now includes the attestation tests. Exact-head
-CI results are required before treating this prototype as validated.
+CI results are required before treating this prototype as validated. The latest
+resource-limit hardening adds regression tests for global entry counting and
+aggregate byte limits; it is not considered validated until all required
+workflows pass on the resulting PR HEAD.
