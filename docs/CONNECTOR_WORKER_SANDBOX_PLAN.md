@@ -118,3 +118,30 @@ The Windows lifecycle is therefore no longer pending on this SHA. This is CI evi
 The Linux job still proves the manifest-backed static executable probe and sandbox boundaries; it does **not** prove a packaged CPython runtime. The runtime package, real interpreter imports, bounded worker IPC, parent-side sandbox launcher/supervision, authenticated immutable manifest, TOCTOU closure, provider egress and Windows filesystem/network sandbox remain unimplemented gates. The existing `IsolatedConnectorAdapter` still starts a multiprocessing worker directly; do not route untrusted adapters through it or enable third-party connectors.
 
 PR #578 remains Draft. Do not merge on green CI alone. The next implementation increment must be a reproducible, pinned Linux CPython runtime package with a complete explicit dependency closure and a real Bubblewrap test that starts that interpreter, imports the worker bootstrap and declared extensions, handles one bounded IPC request, and verifies host files/network remain inaccessible. If the runtime cannot be packaged without broad host mounts or unauthenticated mutable paths, fail the build rather than weakening the manifest policy.
+
+## Signed runtime inventory prototype (2026-11-29)
+
+A separate Ed25519 attestation primitive now exists in
+`PC_ENGINE/core/connector_runtime_attestation.py`, with adversarial unit
+coverage in `tests/test_connector_runtime_attestation.py`. It builds a
+deterministic inventory of every directory and regular file below a runtime
+root, records relative paths, file sizes, permission modes and SHA-256 content
+digests, then signs the RFC 8785 canonical inventory bytes with Ed25519.
+
+Verification requires a public key supplied by an external pinned trust store.
+The verifier rejects unknown or revoked key IDs, invalid signatures, duplicate
+JSON keys, symlinks, hard links, special files, writable entries, missing or
+additional files, content changes and permission drift. The private signing key
+is not generated, persisted or shipped by the runtime module; it remains an
+offline release-authority responsibility.
+
+The primitive is not yet connected to package production, the protected
+manifest validator, the Linux launcher or ConnectorRegistry. It also does not
+by itself close filesystem TOCTOU races or provide a production key-rotation
+and revocation distribution service. The runtime package must remain root-owned
+and immutable to the worker identity, and untrusted third-party connectors
+remain disabled until verification is enforced at the production launch
+boundary on each supported platform.
+
+The Linux sandbox CI workflow now includes the attestation tests. Exact-head
+CI results are required before treating this prototype as validated.
