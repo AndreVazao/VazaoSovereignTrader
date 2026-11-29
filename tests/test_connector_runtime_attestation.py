@@ -323,12 +323,12 @@ def test_signer_rejects_nul_bytes_in_inventory_paths(runtime_tree, signing_mater
     malformed = dict(inventory)
     malformed["entries"] = [dict(entry) for entry in inventory["entries"]]
     if target == "executable":
-        malformed["executable"] = "bin/python\\x00"
+        malformed["executable"] = "bin/python\x00"
     else:
         executable_entry = next(
             entry for entry in malformed["entries"] if entry["path"] == "bin/python"
         )
-        executable_entry["path"] = "bin/python\\x00"
+        executable_entry["path"] = "bin/python\x00"
 
     with pytest.raises(RuntimeAttestationError):
         create_runtime_attestation(malformed, signing_key=private)
