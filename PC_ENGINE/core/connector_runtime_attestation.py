@@ -193,13 +193,21 @@ def _hash_file(path: Path, before: os.stat_result) -> str:
             or opened.st_dev != before.st_dev
             or opened.st_ino != before.st_ino
             or opened.st_nlink != 1
+            or opened.st_size != before.st_size
+            or before.st_size < 0
         ):
             raise RuntimeAttestationError("runtime_inventory_file_changed_during_scan")
-        while True:
-            chunk = os.read(descriptor, 1024 * 1024)
+        remaining = before.st_size
+        while remaining:
+            chunk = os.read(descriptor, min(1024 * 1024, remaining))
             if not chunk:
-                break
+                raise RuntimeAttestationError("runtime_inventory_file_changed_during_scan")
             digest.update(chunk)
+            remaining -= len(chunk)
+        # Read at most one sentinel byte beyond the recorded size. This detects
+        # concurrent growth without allowing an unbounded hash/read loop.
+        if os.read(descriptor, 1):
+            raise RuntimeAttestationError("runtime_inventory_file_changed_during_scan")
         after_fd = os.fstat(descriptor)
         after_path = path.lstat()
         stable_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
