@@ -342,3 +342,28 @@ def test_signer_rejects_inventory_file_size_overflow(runtime_tree, signing_mater
 
     with pytest.raises(RuntimeAttestationError, match="runtime_inventory_byte_limit_exceeded"):
         create_runtime_attestation(inventory, signing_key=private)
+
+def test_hashing_rejects_concurrent_file_growth_with_bounded_read(
+    runtime_tree, monkeypatch
+):
+    _, executable = runtime_tree
+    metadata = executable.lstat()
+    original_read = os.read
+    requested_sizes = []
+
+    def simulate_growth_after_original_bytes(descriptor, size):
+        requested_sizes.append(size)
+        if len(requested_sizes) == 1:
+            return original_read(descriptor, size)
+        return b"x"
+
+    monkeypatch.setattr(attestation_module.os, "read", simulate_growth_after_original_bytes)
+
+    with pytest.raises(
+        RuntimeAttestationError,
+        match="runtime_inventory_file_changed_during_scan",
+    ):
+        attestation_module._hash_file(executable, metadata)
+
+    assert requested_sizes == [metadata.st_size, 1]
+
