@@ -21,6 +21,15 @@ MANIFEST_FILENAME = "vault_manifest.json"
 VAULT_SCHEMA_VERSION = 1
 
 
+class VaultManifestError(RuntimeError):
+    """Raised when an existing vault manifest cannot be trusted or updated."""
+
+    def __init__(self, reason: str, manifest_path: str | Path):
+        self.reason = reason
+        self.manifest_path = Path(manifest_path)
+        super().__init__(f"{reason}: {self.manifest_path}")
+
+
 def default_vault_path(
     *,
     environ: dict[str, str] | None = None,
@@ -40,7 +49,6 @@ def default_vault_path(
     if xdg:
         return Path(xdg).expanduser() / VAULT_DIRNAME.lower() / "vault"
     return Path(home or Path.home()).expanduser() / ".local" / "share" / VAULT_DIRNAME.lower() / "vault"
-
 
 
 def legacy_vault_path(*, environ: dict[str, str] | None = None, system: str | None = None, home: str | Path | None = None) -> Path:
@@ -73,28 +81,45 @@ def vault_layout(root: str | Path) -> dict[str, Path]:
     }
 
 
+def _load_existing_manifest(manifest_path: Path) -> dict[str, Any] | None:
+    """Load an existing manifest without ever replacing invalid evidence."""
+    if not manifest_path.exists():
+        return None
+
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise VaultManifestError("vault_manifest_unreadable", manifest_path) from exc
+
+    if (
+        not isinstance(payload, dict)
+        or isinstance(payload.get("schema_version"), bool)
+        or payload.get("schema_version") != VAULT_SCHEMA_VERSION
+    ):
+        raise VaultManifestError("vault_manifest_schema_invalid", manifest_path)
+    return payload
+
+
 def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
-    """Create stable vault folders and atomically create/update a minimal manifest."""
+    """Create vault folders and atomically create/update a valid manifest.
+
+    An existing unreadable, corrupt, or unsupported manifest is evidence of a
+    vault integrity problem. Initialization fails closed and leaves its bytes
+    untouched; recovery must be an explicit, separately audited operation.
+    """
     paths = vault_layout(root if root is not None else default_vault_path())
     for key in ("root", "learning", "backups", "imports", "exports", "logs"):
         paths[key].mkdir(parents=True, exist_ok=True)
 
     manifest_path = paths["manifest"]
-    existing: dict[str, Any] | None = None
-    if manifest_path.exists():
-        try:
-            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and loaded.get("schema_version") == VAULT_SCHEMA_VERSION:
-                existing = loaded
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            existing = None
-
+    existing = _load_existing_manifest(manifest_path)
     if existing is None:
+        now = int(time.time())
         existing = {
             "schema_version": VAULT_SCHEMA_VERSION,
             "product": "VazaoSovereignTrader",
-            "created_at_unix": int(time.time()),
-            "updated_at_unix": int(time.time()),
+            "created_at_unix": now,
+            "updated_at_unix": now,
             "preservation_policy": "preserve_on_upgrade_and_uninstall",
             "contents": {
                 "learning": "persistent learning records; never execution authorization",
@@ -144,7 +169,11 @@ def validate_vault(root: str | Path) -> dict[str, Any]:
         result["status"] = "invalid"
         result["reason"] = type(exc).__name__
         return result
-    if not isinstance(payload, dict) or payload.get("schema_version") != VAULT_SCHEMA_VERSION:
+    if (
+        not isinstance(payload, dict)
+        or isinstance(payload.get("schema_version"), bool)
+        or payload.get("schema_version") != VAULT_SCHEMA_VERSION
+    ):
         result["status"] = "invalid"
         result["reason"] = "unsupported_manifest_schema"
         return result
