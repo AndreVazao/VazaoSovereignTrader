@@ -3,9 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from PC_ENGINE.core.data_vault import (
     MANIFEST_FILENAME,
     VAULT_DIRNAME,
+    VaultManifestError,
     default_vault_path,
     legacy_vault_path,
     initialize_vault,
@@ -22,7 +25,6 @@ def test_windows_vault_is_outside_install_and_uses_stable_user_data_path(tmp_pat
     assert path == tmp_path / "AppData" / "Local" / "VazaoSovereignTraderData" / "vault"
     assert path != tmp_path / "AppData" / "Local" / "VazaoSovereignTrader" / "vault"
     assert "Program Files" not in str(path)
-
 
 
 def test_legacy_windows_vault_is_discoverable_without_being_the_new_default(tmp_path: Path):
@@ -63,6 +65,44 @@ def test_initialize_vault_preserves_existing_learning_files_and_creation_time(tm
     assert learning_db.read_bytes() == b"existing-test-data"
     assert after["created_at_unix"] == first["created_at_unix"]
     assert second["manifest"]["preservation_policy"] == "preserve_on_upgrade_and_uninstall"
+
+
+def test_initialize_vault_fails_closed_and_preserves_corrupt_manifest_bytes(tmp_path: Path):
+    root = tmp_path / "vault"
+    root.mkdir()
+    original = b'{ "schema_version": 1, "evidence": "retain-me", broken'
+    manifest = root / MANIFEST_FILENAME
+    manifest.write_bytes(original)
+
+    with pytest.raises(VaultManifestError) as error:
+        initialize_vault(root)
+
+    assert error.value.reason == "vault_manifest_unreadable"
+    assert manifest.read_bytes() == original
+    assert not list(root.glob(".vault_manifest.*.tmp"))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"schema_version": 2, "evidence": "retain-me"},
+        {"schema_version": True, "evidence": "retain-me"},
+        {"schema_version": 1, "incomplete": True},
+    ],
+)
+def test_initialize_vault_preserves_unsupported_or_invalid_manifest(tmp_path: Path, payload):
+    root = tmp_path / "vault"
+    root.mkdir()
+    original = json.dumps(payload).encode("utf-8")
+    manifest = root / MANIFEST_FILENAME
+    manifest.write_bytes(original)
+
+    with pytest.raises(VaultManifestError) as error:
+        initialize_vault(root)
+
+    assert error.value.reason == "vault_manifest_schema_invalid"
+    assert manifest.read_bytes() == original
 
 
 def test_validate_vault_is_read_only_when_missing(tmp_path: Path):
