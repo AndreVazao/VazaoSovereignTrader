@@ -109,7 +109,9 @@ Prefer conservative, reversible checks. Collect evidence, do not improvise. The 
 
 ## Persistent learning vault — required validation
 
-The runtime now resolves a per-user vault outside the install directory. On Windows, the default root is under `%LOCALAPPDATA%\\VazaoSovereignTrader\\vault` (falling back to `%APPDATA%` if needed). An explicit `VST_VAULT_PATH` environment variable can override it; do not set this unless the owner has chosen the destination.
+The runtime resolves a per-user vault outside the install directory. On Windows, the current default root is `%LOCALAPPDATA%\\VazaoSovereignTraderData\\vault` (falling back to `%APPDATA%\\VazaoSovereignTraderData\\vault` if needed). An explicit `VST_VAULT_PATH` environment variable overrides the default; do not set it unless the owner has chosen the destination.
+
+For compatibility, if the current default does not exist and the legacy root `%LOCALAPPDATA%\\VazaoSovereignTrader\\vault` (or its `%APPDATA%` equivalent) already exists, the engine preserves and uses that legacy vault in place. It does not silently copy, move, overwrite, or delete the legacy SQLite database. Record the actual runtime-selected vault root; do not assume the default path was selected.
 
 Expected layout:
 - `vault_manifest.json`
@@ -126,7 +128,7 @@ Add these checks to the report:
 4. Stop the app, verify the database remains, and record file size and SHA-256 without modifying it.
 5. Uninstall the application, then confirm the vault and database remain. Do not manually delete them.
 6. Reinstall a newer build from a verified commit, confirm the same vault is reused, and verify the existing record count/data remain. Do not run schema destructive migrations.
-7. If a legacy learning DB exists under the old owner-private runtime directory, verify migration copies it to the vault using SQLite backup and leaves the original untouched.
+7. If a legacy vault exists, verify that the engine selects and preserves it in place when the current default vault is absent. Do not expect or initiate an automatic copy/move. Any future migration must be a separately approved, integrity-checked SQLite backup operation that leaves the source untouched until verification is complete.
 8. Record any mismatch as FAIL/BLOCKED. Never restore or overwrite a live database automatically.
 
 Uninstall preservation must be verified in the actual installer; the vault code alone does not prove the installer preserves it.
