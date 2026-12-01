@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -119,3 +120,66 @@ def test_validate_vault_rejects_corrupt_manifest(tmp_path: Path):
     result = validate_vault(root)
     assert result["status"] == "invalid"
     assert result["reason"] == "JSONDecodeError"
+
+
+def test_initialize_vault_does_not_rewrite_an_existing_manifest(tmp_path: Path):
+    root = tmp_path / "vault"
+    initialize_vault(root)
+    manifest = root / MANIFEST_FILENAME
+    original = manifest.read_bytes()
+
+    initialize_vault(root)
+
+    assert manifest.read_bytes() == original
+
+
+def test_initialize_vault_rejects_manifest_symlink_without_touching_target(tmp_path: Path):
+    root = tmp_path / "vault"
+    root.mkdir()
+    target = tmp_path / "evidence.json"
+    original = b'{"preserve":"original target"}'
+    target.write_bytes(original)
+    manifest = root / MANIFEST_FILENAME
+    try:
+        manifest.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlink creation is not permitted on this host")
+
+    with pytest.raises(VaultManifestError) as error:
+        initialize_vault(root)
+
+    assert error.value.reason == "vault_manifest_symlink"
+    assert manifest.is_symlink()
+    assert target.read_bytes() == original
+
+
+def test_initialize_vault_rejects_manifest_hardlink_without_touching_evidence(tmp_path: Path):
+    root = tmp_path / "vault"
+    root.mkdir()
+    evidence = tmp_path / "evidence.json"
+    original = b'{"preserve":"hardlink evidence"}'
+    evidence.write_bytes(original)
+    manifest = root / MANIFEST_FILENAME
+    try:
+        manifest.hardlink_to(evidence)
+    except (OSError, NotImplementedError):
+        pytest.skip("hard links are not supported on this host")
+
+    with pytest.raises(VaultManifestError) as error:
+        initialize_vault(root)
+
+    assert error.value.reason == "vault_manifest_hardlinked"
+    assert manifest.read_bytes() == original
+    assert evidence.read_bytes() == original
+
+
+def test_concurrent_vault_initialization_creates_one_valid_manifest(tmp_path: Path):
+    root = tmp_path / "vault"
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: initialize_vault(root), range(8)))
+
+    manifest = root / MANIFEST_FILENAME
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == 1
+    assert all(result["manifest"] == payload for result in results)
+    assert manifest.stat().st_nlink == 1
