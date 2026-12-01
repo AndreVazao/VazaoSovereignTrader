@@ -110,6 +110,8 @@ def _read_manifest_fd(manifest_path: Path, descriptor: int) -> dict[str, Any]:
             raise VaultManifestError("vault_manifest_not_regular_file", manifest_path)
         if before.st_nlink != 1:
             raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
+        if before.st_size > 1024 * 1024:
+            raise VaultManifestError("vault_manifest_too_large", manifest_path)
         chunks: list[bytes] = []
         while True:
             chunk = os.read(descriptor, 1024 * 1024)
@@ -119,6 +121,8 @@ def _read_manifest_fd(manifest_path: Path, descriptor: int) -> dict[str, Any]:
         after = os.fstat(descriptor)
         if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
             raise VaultManifestError("vault_manifest_identity_changed", manifest_path)
+        if after.st_nlink != 1:
+            raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
         if before.st_size != after.st_size or sum(map(len, chunks)) != after.st_size:
             raise VaultManifestError("vault_manifest_changed_during_read", manifest_path)
         try:
