@@ -91,11 +91,21 @@ def _load_existing_manifest(manifest_path: Path) -> dict[str, Any] | None:
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise VaultManifestError("vault_manifest_unreadable", manifest_path) from exc
 
-    if (
-        not isinstance(payload, dict)
-        or isinstance(payload.get("schema_version"), bool)
-        or payload.get("schema_version") != VAULT_SCHEMA_VERSION
-    ):
+    required_contents = {"learning", "backups", "imports", "exports", "logs"}
+    contents = payload.get("contents") if isinstance(payload, dict) else None
+    valid = (
+        isinstance(payload, dict)
+        and type(payload.get("schema_version")) is int
+        and payload.get("schema_version") == VAULT_SCHEMA_VERSION
+        and payload.get("product") == "VazaoSovereignTrader"
+        and type(payload.get("created_at_unix")) is int
+        and type(payload.get("updated_at_unix")) is int
+        and payload.get("preservation_policy") == "preserve_on_upgrade_and_uninstall"
+        and isinstance(contents, dict)
+        and required_contents.issubset(contents)
+        and all(isinstance(contents[key], str) for key in required_contents)
+    )
+    if not valid:
         raise VaultManifestError("vault_manifest_schema_invalid", manifest_path)
     return payload
 
@@ -169,11 +179,21 @@ def validate_vault(root: str | Path) -> dict[str, Any]:
         result["status"] = "invalid"
         result["reason"] = type(exc).__name__
         return result
-    if (
-        not isinstance(payload, dict)
-        or isinstance(payload.get("schema_version"), bool)
-        or payload.get("schema_version") != VAULT_SCHEMA_VERSION
-    ):
+    required_contents = {"learning", "backups", "imports", "exports", "logs"}
+    contents = payload.get("contents") if isinstance(payload, dict) else None
+    valid = (
+        isinstance(payload, dict)
+        and type(payload.get("schema_version")) is int
+        and payload.get("schema_version") == VAULT_SCHEMA_VERSION
+        and payload.get("product") == "VazaoSovereignTrader"
+        and type(payload.get("created_at_unix")) is int
+        and type(payload.get("updated_at_unix")) is int
+        and payload.get("preservation_policy") == "preserve_on_upgrade_and_uninstall"
+        and isinstance(contents, dict)
+        and required_contents.issubset(contents)
+        and all(isinstance(contents[key], str) for key in required_contents)
+    )
+    if not valid:
         result["status"] = "invalid"
         result["reason"] = "unsupported_manifest_schema"
         return result
