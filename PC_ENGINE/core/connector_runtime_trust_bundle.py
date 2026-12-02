@@ -143,7 +143,11 @@ def sign_runtime_trust_bundle(
         _fail("runtime_trust_bundle_root_signing_key_invalid")
     root_public = root_signing_key.public_key().public_bytes_raw()
     root_id = runtime_trust_key_id(root_public)
-    validated = _validate_document(dict(document), now=datetime.now(timezone.utc))
+    candidate = dict(document)
+    issued_at = _timestamp(candidate.get("issued_at"), "issued_at")
+    # Signing validates the document at its declared issue instant; verification
+    # separately enforces that the issue instant is not in the verifier's future.
+    validated = _validate_document(candidate, now=issued_at)
     signature = root_signing_key.sign(_DOMAIN + root_id.encode("ascii") + b"\x00" + canonicalize_json(validated))
     return {
         "root_key_id": root_id,
