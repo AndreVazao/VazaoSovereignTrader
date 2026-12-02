@@ -17,6 +17,7 @@ def _isolate_sensitive_source_roots_for_test_runtime(monkeypatch, tmp_path):
     )
 
 from PC_ENGINE.core.connector_runtime_manifest import (
+    RuntimeManifest,
     RuntimeManifestError,
     RuntimeMount,
     build_runtime_manifest,
@@ -486,6 +487,24 @@ def test_runtime_manifest_rejects_alias_source_covered_by_directory_mount(tmp_pa
 
 
 
+def test_protected_runtime_revalidates_caller_constructed_manifest(tmp_path):
+    executable = _executable(tmp_path / "python")
+    bwrap = _executable(tmp_path / "bwrap")
+    # An empty, caller-constructed manifest omits the executable mount.
+    # The protected validator must reject it before checking filesystem owners.
+    malformed = RuntimeManifest(executable=executable, mounts=())
+
+    with pytest.raises(
+        RuntimeManifestError,
+        match="runtime_manifest_mounts_invalid",
+    ):
+        validate_protected_runtime(
+            malformed,
+            service_uid=1000,
+            bwrap_binary=bwrap,
+        )
+
+
 def test_protected_runtime_rejects_root_service_identity(tmp_path):
     executable = _executable(tmp_path / "python")
     manifest = build_runtime_manifest(executable)
@@ -517,3 +536,48 @@ def test_protected_runtime_rejects_runtime_owned_by_service_user(tmp_path):
             service_uid=os.geteuid(),
             bwrap_binary=bwrap,
         )
+
+
+
+def test_protected_runtime_rejects_mismatched_service_identity(tmp_path):
+    if not hasattr(os, "geteuid"):
+        pytest.skip("service identity checks are POSIX-specific")
+    actual_uid = os.geteuid()
+    if actual_uid == 0:
+        pytest.skip("mismatched non-root identity test requires an unprivileged runner")
+    executable = _executable(tmp_path / "python")
+    bwrap = _executable(tmp_path / "bwrap")
+    manifest = build_runtime_manifest(executable)
+    with pytest.raises(
+        RuntimeManifestError,
+        match="sandbox_service_identity_mismatch",
+    ):
+        validate_protected_runtime(
+            manifest,
+            service_uid=actual_uid + 1,
+            bwrap_binary=bwrap,
+        )
+
+
+
+def test_runtime_manifest_bounds_recursive_directory_entry_count(tmp_path, monkeypatch):
+    executable = _executable(tmp_path / "python")
+    runtime = tmp_path / "stdlib"
+    runtime.mkdir()
+    (runtime / "one.py").write_text("1", encoding="utf-8")
+    (runtime / "two.py").write_text("2", encoding="utf-8")
+    monkeypatch.setattr(runtime_manifest, "_MAX_RUNTIME_TREE_ENTRIES", 1)
+
+    with pytest.raises(RuntimeManifestError, match="runtime_directory_entry_limit_exceeded"):
+        build_runtime_manifest(executable, required_directories=[runtime])
+
+
+def test_runtime_manifest_bounds_recursive_directory_file_bytes(tmp_path, monkeypatch):
+    executable = _executable(tmp_path / "python")
+    runtime = tmp_path / "stdlib"
+    runtime.mkdir()
+    (runtime / "large.py").write_bytes(b"1234")
+    monkeypatch.setattr(runtime_manifest, "_MAX_RUNTIME_TREE_FILE_BYTES", 3)
+
+    with pytest.raises(RuntimeManifestError, match="runtime_directory_file_size_limit_exceeded"):
+        build_runtime_manifest(executable, required_directories=[runtime])

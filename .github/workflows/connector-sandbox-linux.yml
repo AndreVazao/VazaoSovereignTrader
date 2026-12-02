@@ -8,12 +8,14 @@ on:
       - "PC_ENGINE/core/linux_connector_launcher.py"
       - "PC_ENGINE/core/connector_worker_sandbox.py"
       - "PC_ENGINE/core/connector_runtime_manifest.py"
+      - "PC_ENGINE/core/connector_runtime_attestation.py"
       - "scripts/build_connector_python_runtime.py"
       - "tests/test_connector_python_runtime.py"
       - "tests/fixtures/connector_runtime_probe.py"
       - "tests/test_connector_worker_bootstrap.py"
       - "tests/test_connector_worker_sandbox.py"
       - "tests/test_connector_runtime_manifest.py"
+      - "tests/test_connector_runtime_attestation.py"
       - "tests/test_linux_connector_launcher.py"
       - "docs/CONNECTOR_WORKER_SANDBOX_PLAN.md"
       - "docs/PYTHON_RUNTIME_CLOSURE_DESIGN.md"
@@ -27,12 +29,14 @@ on:
       - "PC_ENGINE/core/linux_connector_launcher.py"
       - "PC_ENGINE/core/connector_worker_sandbox.py"
       - "PC_ENGINE/core/connector_runtime_manifest.py"
+      - "PC_ENGINE/core/connector_runtime_attestation.py"
       - "scripts/build_connector_python_runtime.py"
       - "tests/test_connector_python_runtime.py"
       - "tests/fixtures/connector_runtime_probe.py"
       - "tests/test_connector_worker_bootstrap.py"
       - "tests/test_connector_worker_sandbox.py"
       - "tests/test_connector_runtime_manifest.py"
+      - "tests/test_connector_runtime_attestation.py"
       - "tests/test_linux_connector_launcher.py"
       - "docs/CONNECTOR_WORKER_SANDBOX_PLAN.md"
       - "docs/PYTHON_RUNTIME_CLOSURE_DESIGN.md"
@@ -92,5 +96,6 @@ jobs:
             tests/test_connector_worker_bootstrap.py \
             tests/test_connector_worker_sandbox.py \
             tests/test_connector_runtime_manifest.py \
+            tests/test_connector_runtime_attestation.py \
             tests/test_connector_python_runtime.py \
             tests/test_linux_connector_launcher.py

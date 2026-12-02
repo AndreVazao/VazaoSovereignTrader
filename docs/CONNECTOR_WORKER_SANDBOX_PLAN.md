@@ -1,7 +1,7 @@
 # Connector Worker Sandbox — implementation plan
 
-**Current status (2026-11-24):** PR #588 is merged on main at `8c36fb7c4316e63293e44de36df1bc383eaadc69`; this merge concerns synchronized L2 data quality and does not change the connector sandbox. The production supervisor still does not launch workers through the manifest-backed Bubblewrap path. Immutable authenticated runtime packaging, TOCTOU closure, provider-specific egress policy and Windows filesystem/network isolation remain blocked. Keep untrusted third-party connector execution disabled. The older PR #578 checkpoint below is historical evidence only.
-**Last reviewed:** 2026-11-24
+**Current status (2026-11-30):** `main` remains `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 HEAD `ae26dffb603e2a22c60bbd3d009a303b53c347cc` passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and Windows installer workflows (runs `46320417968`, `46320417963`, `46320417901` and `46320417982`; both Windows jobs succeeded). PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Production trust-store provisioning/rotation, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
+**Last reviewed:** 2026-11-29
 **Historical base:** `05d4e7c9123e29780d26b12b56fba3f20d5440e7` (PR #577 merge commit; includes PR #576; not the current main SHA)
 
 ## Current enforced worker controls on main
@@ -118,3 +118,63 @@ The Windows lifecycle is therefore no longer pending on this SHA. This is CI evi
 The Linux job still proves the manifest-backed static executable probe and sandbox boundaries; it does **not** prove a packaged CPython runtime. The runtime package, real interpreter imports, bounded worker IPC, parent-side sandbox launcher/supervision, authenticated immutable manifest, TOCTOU closure, provider egress and Windows filesystem/network sandbox remain unimplemented gates. The existing `IsolatedConnectorAdapter` still starts a multiprocessing worker directly; do not route untrusted adapters through it or enable third-party connectors.
 
 PR #578 remains Draft. Do not merge on green CI alone. The next implementation increment must be a reproducible, pinned Linux CPython runtime package with a complete explicit dependency closure and a real Bubblewrap test that starts that interpreter, imports the worker bootstrap and declared extensions, handles one bounded IPC request, and verifies host files/network remain inaccessible. If the runtime cannot be packaged without broad host mounts or unauthenticated mutable paths, fail the build rather than weakening the manifest policy.
+
+## Signed runtime inventory prototype (2026-11-29)
+
+A separate Ed25519 attestation primitive now exists in
+`PC_ENGINE/core/connector_runtime_attestation.py`, with adversarial unit
+coverage in `tests/test_connector_runtime_attestation.py`. It builds a
+deterministic inventory of every directory and regular file below a runtime
+root, records relative paths, file sizes, permission modes and SHA-256 content
+digests, then signs the RFC 8785 canonical inventory bytes with Ed25519.
+
+Verification requires a public key supplied by an external pinned trust store.
+The signer and verifier now validate the inventory document structure before
+cryptographic use: exact field sets, normalized unique paths, deterministic
+entry ordering, valid file digests/modes/sizes, executable membership and
+aggregate size bounds. The verifier also rejects unknown or revoked key IDs,
+invalid signatures, duplicate JSON keys, symlinks, hard links, special files,
+writable entries, missing or additional files, content changes and permission
+drift. Inventory discovery is
+bounded to 100,000 total entries and 2 GiB of aggregate regular-file content;
+these limits are enforced while enumerating, before unbounded hashing can occur. The private signing key
+is not generated, persisted or shipped by the runtime module; it remains an
+offline release-authority responsibility.
+
+The primitive is not yet connected to package production, the protected
+manifest validator, the Linux launcher or ConnectorRegistry. It also does not
+by itself close filesystem TOCTOU races or provide a production key-rotation
+and revocation distribution service. The runtime package must remain root-owned
+and immutable to the worker identity, and untrusted third-party connectors
+remain disabled until verification is enforced at the production launch
+boundary on each supported platform.
+
+The Linux sandbox CI workflow now includes the attestation tests. Exact-head
+CI results are required before treating this prototype as validated. The latest resource-limit and document-schema hardening adds regression tests
+for global entry counting, aggregate byte limits, malformed field sets,
+noncanonical ordering and invalid signed documents. These changes are not
+considered validated until all required workflows pass on the resulting PR HEAD.
+
+
+## Exact-HEAD verification checkpoint — 2026-11-29 22:49 UTC
+
+Verified PR #607 HEAD `f9e6b71c453d1019a1c859a7554df33408c05d37` against base `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. All required workflows completed successfully on this exact HEAD:
+
+- [Python suite — run 46318811038](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811038): **PASS**.
+- [Linux Bubblewrap enforcement — run 46318811036](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811036): **PASS**.
+- [PAPER lifecycle and safety — run 46318811058](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811058): **PASS**.
+- [Windows EXE and installer — run 46318811035](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46318811035): **PASS** for both jobs. The installer smoke test completed install, upgrade, launch, health, uninstall and Learning Vault preservation; EXE and installer artifacts were uploaded.
+
+This confirms CI only. It does not establish physical Windows acceptance or close the sandbox TOCTOU, production trust-store, provider egress, Windows filesystem/network isolation or supervisor/ConnectorRegistry integration gates. PR #607 remains Draft; third-party connectors remain disabled.
+
+
+## Exact-HEAD verification checkpoint — 2026-11-30 04:43 UTC
+
+Verified PR #607 HEAD `ae26dffb603e2a22c60bbd3d009a303b53c347cc` against base `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. All applicable workflows completed successfully on this exact HEAD:
+
+- Python suite — run `46320417968`: **PASS**.
+- Linux Bubblewrap enforcement — run `46320417901`: **PASS**.
+- PAPER lifecycle and safety — run `46320417963`: **PASS**.
+- Windows EXE and installer — run `46320417982`: **PASS** for both jobs.
+
+This confirms CI only. It does not establish physical Windows acceptance or close sandbox TOCTOU, production trust-store, provider egress, Windows filesystem/network isolation or supervisor/ConnectorRegistry integration gates. PR #607 remains Draft; third-party connectors remain disabled.
