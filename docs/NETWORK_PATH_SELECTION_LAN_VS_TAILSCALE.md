@@ -30,4 +30,4 @@
 
 ## Current implementation boundary
 
-This document records the required behaviour, not a claim that automatic endpoint discovery or path switching has already been implemented. The current Android client stores a single `pc_url`; LAN/Tailscale endpoint selection remains implementation work.
+The Android client now stores separate `lan_url` and `tailscale_url` values in its private `connection.json`; a legacy `pc_url` is migrated into the LAN field only. Configured candidates are ordered LAN first, then Tailscale, and the last endpoint that returns an HTTP response is preferred on later requests. Automatic failover is restricted to GET requests after network/timeout failures; HTTP 401/403 are definitive responses, and non-GET commands/uploads are never replayed on another route. `/health` proves reachability only, not private API authorization. This is endpoint selection, not automatic device pairing or Vercel discovery. Physical Android startup, Wi-Fi/Tailscale switching, authenticated private-state probing and remote reconnect acceptance remain pending.
