@@ -8,7 +8,10 @@ implemented and independently tested.
 """
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows: backend remains explicitly unavailable.
+    fcntl = None  # type: ignore[assignment]
 import json
 import os
 import secrets
@@ -52,7 +55,7 @@ class PosixProtectedTrustStateStore:
     """
 
     def __init__(self, path: str | os.PathLike[str], *, expected_uid: int = 0):
-        if os.name != "posix":
+        if os.name != "posix" or fcntl is None:
             _fail("protected_trust_state_platform_unsupported")
         if type(expected_uid) is not int or expected_uid < 0:
             _fail("protected_trust_state_owner_invalid")
