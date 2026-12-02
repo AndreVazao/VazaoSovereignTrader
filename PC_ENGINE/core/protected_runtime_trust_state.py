@@ -163,14 +163,19 @@ class PosixProtectedTrustStateStore:
                     _fail("protected_trust_state_write_failed")
                 view = view[written:]
             os.fsync(fd)
-            os.close(fd)
+            closing_fd = fd
             fd = None
+            os.close(closing_fd)
             os.replace(temp, self.path)
             dir_fd = os.open(self.directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
                 os.fsync(dir_fd)
             finally:
                 os.close(dir_fd)
+        except OSError as exc:
+            raise ProtectedTrustStateError(
+                "protected_trust_state_atomic_write_failed"
+            ) from exc
         finally:
             if fd is not None:
                 os.close(fd)
