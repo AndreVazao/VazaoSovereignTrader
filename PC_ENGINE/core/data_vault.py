@@ -11,7 +11,6 @@ import json
 import os
 import platform
 import stat
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -113,18 +112,25 @@ def _read_manifest_fd(manifest_path: Path, descriptor: int) -> dict[str, Any]:
         if before.st_size > 1024 * 1024:
             raise VaultManifestError("vault_manifest_too_large", manifest_path)
         chunks: list[bytes] = []
-        while True:
-            chunk = os.read(descriptor, 1024 * 1024)
+        remaining = before.st_size
+        while remaining:
+            chunk = os.read(descriptor, min(64 * 1024, remaining))
             if not chunk:
                 break
             chunks.append(chunk)
+            remaining -= len(chunk)
+        # Read at most one byte beyond the original size. This detects growth
+        # without allowing a concurrent writer to make memory use unbounded.
+        sentinel = os.read(descriptor, 1)
         after = os.fstat(descriptor)
         if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
             raise VaultManifestError("vault_manifest_identity_changed", manifest_path)
         if after.st_nlink != 1:
             raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
         if (
-            before.st_size != after.st_size
+            remaining != 0
+            or bool(sentinel)
+            or before.st_size != after.st_size
             or sum(map(len, chunks)) != after.st_size
             or getattr(before, "st_mtime_ns", int(before.st_mtime * 1_000_000_000))
             != getattr(after, "st_mtime_ns", int(after.st_mtime * 1_000_000_000))
