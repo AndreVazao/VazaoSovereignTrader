@@ -123,7 +123,14 @@ def _read_manifest_fd(manifest_path: Path, descriptor: int) -> dict[str, Any]:
             raise VaultManifestError("vault_manifest_identity_changed", manifest_path)
         if after.st_nlink != 1:
             raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
-        if before.st_size != after.st_size or sum(map(len, chunks)) != after.st_size:
+        if (
+            before.st_size != after.st_size
+            or sum(map(len, chunks)) != after.st_size
+            or getattr(before, "st_mtime_ns", int(before.st_mtime * 1_000_000_000))
+            != getattr(after, "st_mtime_ns", int(after.st_mtime * 1_000_000_000))
+            or getattr(before, "st_ctime_ns", int(before.st_ctime * 1_000_000_000))
+            != getattr(after, "st_ctime_ns", int(after.st_ctime * 1_000_000_000))
+        ):
             raise VaultManifestError("vault_manifest_changed_during_read", manifest_path)
         try:
             payload = json.loads(b"".join(chunks).decode("utf-8"))
