@@ -26,7 +26,7 @@ class RuntimeTrustBundleError(ValueError):
 _SCHEMA = "vst.runtime-trust.v1"
 _DOMAIN = b"VST-CONNECTOR-RUNTIME-TRUST-BUNDLE\x00v1\x00"
 _FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
-_TIMESTAMP = re.compile(r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$")
+_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
 
 
 def _fail(reason: str) -> None:
@@ -79,10 +79,10 @@ def _validate_document(document: Any, *, now: datetime) -> dict[str, Any]:
     if not isinstance(revoked, list):
         _fail("runtime_trust_bundle_revocations_invalid")
 
-    if revoked != sorted(set(revoked)):
-        _fail("runtime_trust_bundle_revocations_not_canonical")
     if any(not isinstance(item, str) or not _FINGERPRINT.fullmatch(item) for item in revoked):
         _fail("runtime_trust_bundle_revocation_id_invalid")
+    if revoked != sorted(set(revoked)):
+        _fail("runtime_trust_bundle_revocations_not_canonical")
     revoked_set = set(revoked)
 
     normalized_keys: list[dict[str, Any]] = []
@@ -102,7 +102,7 @@ def _validate_document(document: Any, *, now: datetime) -> dict[str, Any]:
         previous_id = key_id
         if item["algorithm"] != "Ed25519":
             _fail("runtime_trust_bundle_algorithm_invalid")
-        if item["status"] not in {"active", "retired"}:
+        if not isinstance(item["status"], str) or item["status"] not in {"active", "retired"}:
             _fail("runtime_trust_bundle_key_status_invalid")
         if not isinstance(item["public_key"], str):
             _fail("runtime_trust_bundle_public_key_invalid")
