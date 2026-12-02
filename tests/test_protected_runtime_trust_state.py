@@ -113,3 +113,67 @@ def test_atomic_write_failure_removes_temporary_file(store, monkeypatch):
 
     assert not store.path.exists()
     assert list(store.directory.glob(".trust-state-*.tmp")) == []
+
+
+
+def test_rejects_lock_file_permission_drift(store):
+    store.initialize()
+    os.chmod(store.lock_path, 0o644)
+    with pytest.raises(ProtectedTrustStateError, match="lock_metadata_invalid"):
+        store.load()
+
+
+def test_rejects_lock_file_symlink(store):
+    store.initialize()
+    store.lock_path.unlink()
+    target = store.directory / "lock-target"
+    target.write_bytes(b"")
+    os.chmod(target, 0o600)
+    store.lock_path.symlink_to(target)
+    with pytest.raises(ProtectedTrustStateError, match="lock_open_failed"):
+        store.load()
+
+
+def test_rejects_lock_file_hard_link(store):
+    store.initialize()
+    linked = store.directory / "lock-linked"
+    os.link(store.lock_path, linked)
+    with pytest.raises(ProtectedTrustStateError, match="lock_metadata_invalid"):
+        store.load()
+
+
+def test_rejects_oversized_state_before_reading(store):
+    store.initialize()
+    store.path.write_bytes(b"x" * (64 * 1024 + 1))
+    os.chmod(store.path, 0o600)
+    with pytest.raises(ProtectedTrustStateError, match="file_metadata_invalid"):
+        store.load()
+
+
+def test_rejects_duplicate_json_keys(store):
+    store.initialize()
+    store.path.write_bytes(
+        b'{"generation":1,"generation":2,"revoked_key_ids":[],"schema":"vst.protected-trust-state.v1"}'
+    )
+    os.chmod(store.path, 0o600)
+    with pytest.raises(ProtectedTrustStateError, match="duplicate_key"):
+        store.load()
+
+
+def test_lock_failure_closes_open_descriptor(store, monkeypatch):
+    store.initialize()
+    closed = []
+    real_close = trust_state.os.close
+
+    def fail_flock(_fd, _operation):
+        raise OSError("simulated flock failure")
+
+    def record_close(fd):
+        closed.append(fd)
+        return real_close(fd)
+
+    monkeypatch.setattr(trust_state.fcntl, "flock", fail_flock)
+    monkeypatch.setattr(trust_state.os, "close", record_close)
+    with pytest.raises(ProtectedTrustStateError, match="lock_failed"):
+        store._locked()
+    assert len(closed) == 1
