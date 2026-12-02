@@ -108,7 +108,7 @@ def test_atomic_write_failure_removes_temporary_file(store, monkeypatch):
         raise OSError("simulated disk write failure")
 
     monkeypatch.setattr(trust_state.os, "write", fail_write)
-    with pytest.raises(OSError, match="simulated disk write failure"):
+    with pytest.raises(ProtectedTrustStateError, match="atomic_write_failed"):
         store.initialize()
 
     assert not store.path.exists()
@@ -177,3 +177,16 @@ def test_lock_failure_closes_open_descriptor(store, monkeypatch):
     with pytest.raises(ProtectedTrustStateError, match="lock_failed"):
         store._locked()
     assert len(closed) == 1
+
+
+
+def test_atomic_replace_failure_removes_temporary_file(store, monkeypatch):
+    def fail_replace(_source, _destination):
+        raise OSError("simulated atomic replace failure")
+
+    monkeypatch.setattr(trust_state.os, "replace", fail_replace)
+    with pytest.raises(ProtectedTrustStateError, match="atomic_write_failed"):
+        store.initialize()
+
+    assert not store.path.exists()
+    assert list(store.directory.glob(".trust-state-*.tmp")) == []
