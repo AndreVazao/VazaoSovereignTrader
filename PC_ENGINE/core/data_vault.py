@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
-import tempfile
+import stat
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,16 @@ from typing import Any
 VAULT_DIRNAME = "VazaoSovereignTraderData"
 MANIFEST_FILENAME = "vault_manifest.json"
 VAULT_SCHEMA_VERSION = 1
+_REQUIRED_CONTENTS = {"learning", "backups", "imports", "exports", "logs"}
+
+
+class VaultManifestError(RuntimeError):
+    """Raised when an existing vault manifest cannot be trusted or updated."""
+
+    def __init__(self, reason: str, manifest_path: str | Path):
+        self.reason = reason
+        self.manifest_path = Path(manifest_path)
+        super().__init__(f"{reason}: {self.manifest_path}")
 
 
 def default_vault_path(
@@ -40,7 +50,6 @@ def default_vault_path(
     if xdg:
         return Path(xdg).expanduser() / VAULT_DIRNAME.lower() / "vault"
     return Path(home or Path.home()).expanduser() / ".local" / "share" / VAULT_DIRNAME.lower() / "vault"
-
 
 
 def legacy_vault_path(*, environ: dict[str, str] | None = None, system: str | None = None, home: str | Path | None = None) -> Path:
@@ -73,57 +82,210 @@ def vault_layout(root: str | Path) -> dict[str, Path]:
     }
 
 
+def _validate_manifest_payload(payload: Any, manifest_path: Path) -> dict[str, Any]:
+    contents = payload.get("contents") if isinstance(payload, dict) else None
+    valid = (
+        isinstance(payload, dict)
+        and type(payload.get("schema_version")) is int
+        and payload.get("schema_version") == VAULT_SCHEMA_VERSION
+        and payload.get("product") == "VazaoSovereignTrader"
+        and type(payload.get("created_at_unix")) is int
+        and type(payload.get("updated_at_unix")) is int
+        and payload.get("preservation_policy") == "preserve_on_upgrade_and_uninstall"
+        and isinstance(contents, dict)
+        and _REQUIRED_CONTENTS.issubset(contents)
+        and all(isinstance(contents[key], str) for key in _REQUIRED_CONTENTS)
+    )
+    if not valid:
+        raise VaultManifestError("vault_manifest_schema_invalid", manifest_path)
+    return payload
+
+
+def _read_manifest_fd(manifest_path: Path, descriptor: int) -> dict[str, Any]:
+    """Read only the opened regular single-link file; never follow a path again."""
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise VaultManifestError("vault_manifest_not_regular_file", manifest_path)
+        if before.st_nlink != 1:
+            raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
+        if before.st_size > 1024 * 1024:
+            raise VaultManifestError("vault_manifest_too_large", manifest_path)
+        chunks: list[bytes] = []
+        remaining = before.st_size
+        while remaining:
+            chunk = os.read(descriptor, min(64 * 1024, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        # Read at most one byte beyond the original size. This detects growth
+        # without allowing a concurrent writer to make memory use unbounded.
+        sentinel = os.read(descriptor, 1)
+        after = os.fstat(descriptor)
+        if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
+            raise VaultManifestError("vault_manifest_identity_changed", manifest_path)
+        if after.st_nlink != 1:
+            raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
+        if (
+            remaining != 0
+            or bool(sentinel)
+            or before.st_size != after.st_size
+            or sum(map(len, chunks)) != after.st_size
+            or getattr(before, "st_mtime_ns", int(before.st_mtime * 1_000_000_000))
+            != getattr(after, "st_mtime_ns", int(after.st_mtime * 1_000_000_000))
+            or getattr(before, "st_ctime_ns", int(before.st_ctime * 1_000_000_000))
+            != getattr(after, "st_ctime_ns", int(after.st_ctime * 1_000_000_000))
+        ):
+            raise VaultManifestError("vault_manifest_changed_during_read", manifest_path)
+        try:
+            payload = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise VaultManifestError("vault_manifest_unreadable", manifest_path) from exc
+        return _validate_manifest_payload(payload, manifest_path)
+    finally:
+        os.close(descriptor)
+
+
+def _load_existing_manifest(manifest_path: Path) -> dict[str, Any] | None:
+    """Load a manifest safely, rejecting symlinks, hardlinks and special files."""
+    try:
+        path_stat = manifest_path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise VaultManifestError("vault_manifest_unreadable", manifest_path) from exc
+
+    if stat.S_ISLNK(path_stat.st_mode):
+        raise VaultManifestError("vault_manifest_symlink", manifest_path)
+    if not stat.S_ISREG(path_stat.st_mode):
+        raise VaultManifestError("vault_manifest_not_regular_file", manifest_path)
+    if path_stat.st_nlink != 1:
+        raise VaultManifestError("vault_manifest_hardlinked", manifest_path)
+
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(manifest_path, flags)
+    except OSError as exc:
+        raise VaultManifestError("vault_manifest_unreadable", manifest_path) from exc
+
+    opened = os.fstat(descriptor)
+    if (
+        not stat.S_ISREG(opened.st_mode)
+        or opened.st_nlink != 1
+        or (opened.st_dev, opened.st_ino) != (path_stat.st_dev, path_stat.st_ino)
+    ):
+        os.close(descriptor)
+        raise VaultManifestError("vault_manifest_identity_changed", manifest_path)
+    return _read_manifest_fd(manifest_path, descriptor)
+
+
+def _default_manifest() -> dict[str, Any]:
+    now = int(time.time())
+    return {
+        "schema_version": VAULT_SCHEMA_VERSION,
+        "product": "VazaoSovereignTrader",
+        "created_at_unix": now,
+        "updated_at_unix": now,
+        "preservation_policy": "preserve_on_upgrade_and_uninstall",
+        "contents": {
+            "learning": "persistent learning records; never execution authorization",
+            "backups": "verified recovery snapshots",
+            "imports": "quarantined candidate imports; not auto-applied",
+            "exports": "explicit user-requested exports",
+            "logs": "diagnostic logs; redact secrets before sharing",
+        },
+    }
+
+
+def _create_manifest_once(manifest_path: Path, payload: dict[str, Any]) -> bool:
+    """Create without replacement; return False if another initializer won."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(manifest_path, flags, 0o600)
+    except FileExistsError:
+        return False
+
+    try:
+        data = (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        view = memoryview(data)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("manifest write made no progress")
+            view = view[written:]
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    return True
+
+
 def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
-    """Create stable vault folders and atomically create/update a minimal manifest."""
+    """Create vault folders and create a manifest only when it does not exist.
+
+    Existing manifests are immutable during initialization. Invalid evidence is
+    preserved and initialization fails closed. O_EXCL prevents concurrent
+    initializers from replacing one another's manifest.
+    """
     paths = vault_layout(root if root is not None else default_vault_path())
-    for key in ("root", "learning", "backups", "imports", "exports", "logs"):
+    # Create only the root before validating existing evidence. A corrupt
+    # manifest must not cause initialization to mutate the vault layout.
+    paths["root"].mkdir(parents=True, exist_ok=True)
+    manifest_path = paths["manifest"]
+    try:
+        existing = _load_existing_manifest(manifest_path)
+    except VaultManifestError as exc:
+        if exc.reason not in {"vault_manifest_unreadable", "vault_manifest_changed_during_read"}:
+            raise
+        existing = None
+        last_error: VaultManifestError = exc
+        for _ in range(50):
+            time.sleep(0.01)
+            try:
+                existing = _load_existing_manifest(manifest_path)
+                if existing is not None:
+                    break
+            except VaultManifestError as retry_error:
+                last_error = retry_error
+                if retry_error.reason not in {"vault_manifest_unreadable", "vault_manifest_changed_during_read"}:
+                    raise
+        if existing is None:
+            raise last_error
+    if existing is None:
+        candidate = _default_manifest()
+        if _create_manifest_once(manifest_path, candidate):
+            existing = candidate
+        else:
+            # The competing creator may still be writing. Retry briefly, but
+            # never repair or replace a file that remains unreadable.
+            last_error: VaultManifestError | None = None
+            for _ in range(50):
+                try:
+                    existing = _load_existing_manifest(manifest_path)
+                    if existing is not None:
+                        break
+                except VaultManifestError as exc:
+                    last_error = exc
+                    if exc.reason not in {"vault_manifest_unreadable", "vault_manifest_changed_during_read"}:
+                        raise
+                    time.sleep(0.01)
+            if existing is None:
+                if last_error is not None:
+                    raise last_error
+                raise VaultManifestError("vault_manifest_creation_race", manifest_path)
+
+    for key in ("learning", "backups", "imports", "exports", "logs"):
         paths[key].mkdir(parents=True, exist_ok=True)
 
-    manifest_path = paths["manifest"]
-    existing: dict[str, Any] | None = None
-    if manifest_path.exists():
-        try:
-            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and loaded.get("schema_version") == VAULT_SCHEMA_VERSION:
-                existing = loaded
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            existing = None
-
-    if existing is None:
-        existing = {
-            "schema_version": VAULT_SCHEMA_VERSION,
-            "product": "VazaoSovereignTrader",
-            "created_at_unix": int(time.time()),
-            "updated_at_unix": int(time.time()),
-            "preservation_policy": "preserve_on_upgrade_and_uninstall",
-            "contents": {
-                "learning": "persistent learning records; never execution authorization",
-                "backups": "verified recovery snapshots",
-                "imports": "quarantined candidate imports; not auto-applied",
-                "exports": "explicit user-requested exports",
-                "logs": "diagnostic logs; redact secrets before sharing",
-            },
-        }
-    else:
-        existing["updated_at_unix"] = int(time.time())
-
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=".vault_manifest.", suffix=".tmp", dir=paths["root"]
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(existing, stream, ensure_ascii=False, indent=2, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, manifest_path)
-    finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
-    return {"root": str(paths["root"]), "paths": {key: str(value) for key, value in paths.items()}, "manifest": existing}
+    return {
+        "root": str(paths["root"]),
+        "paths": {key: str(value) for key, value in paths.items()},
+        "manifest": existing,
+    }
 
 
 def validate_vault(root: str | Path) -> dict[str, Any]:
@@ -133,21 +295,18 @@ def validate_vault(root: str | Path) -> dict[str, Any]:
     if not paths["root"].is_dir():
         result["reason"] = "vault_directory_missing"
         return result
-    manifest = paths["manifest"]
-    if not manifest.is_file():
+
+    try:
+        payload = _load_existing_manifest(paths["manifest"])
+    except VaultManifestError as exc:
+        result["status"] = "invalid"
+        result["reason"] = exc.reason
+        return result
+    if payload is None:
         result["status"] = "degraded"
         result["reason"] = "vault_manifest_missing"
         return result
-    try:
-        payload = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        result["status"] = "invalid"
-        result["reason"] = type(exc).__name__
-        return result
-    if not isinstance(payload, dict) or payload.get("schema_version") != VAULT_SCHEMA_VERSION:
-        result["status"] = "invalid"
-        result["reason"] = "unsupported_manifest_schema"
-        return result
+
     result["checks"] = {
         key: paths[key].is_dir()
         for key in ("learning", "backups", "imports", "exports", "logs")
