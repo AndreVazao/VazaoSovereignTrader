@@ -83,6 +83,7 @@ def test_initialize_vault_fails_closed_and_preserves_corrupt_manifest_bytes(tmp_
     assert error.value.reason == "vault_manifest_unreadable"
     assert manifest.read_bytes() == original
     assert not list(root.glob(".vault_manifest.*.tmp"))
+    assert not any((root / name).exists() for name in ("learning", "backups", "imports", "exports", "logs"))
 
 
 @pytest.mark.parametrize(
