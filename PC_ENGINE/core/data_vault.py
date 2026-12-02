@@ -232,9 +232,9 @@ def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
     initializers from replacing one another's manifest.
     """
     paths = vault_layout(root if root is not None else default_vault_path())
-    for key in ("root", "learning", "backups", "imports", "exports", "logs"):
-        paths[key].mkdir(parents=True, exist_ok=True)
-
+    # Create only the root before validating existing evidence. A corrupt
+    # manifest must not cause initialization to mutate the vault layout.
+    paths["root"].mkdir(parents=True, exist_ok=True)
     manifest_path = paths["manifest"]
     try:
         existing = _load_existing_manifest(manifest_path)
@@ -277,6 +277,9 @@ def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
                 if last_error is not None:
                     raise last_error
                 raise VaultManifestError("vault_manifest_creation_race", manifest_path)
+
+    for key in ("learning", "backups", "imports", "exports", "logs"):
+        paths[key].mkdir(parents=True, exist_ok=True)
 
     return {
         "root": str(paths["root"]),
