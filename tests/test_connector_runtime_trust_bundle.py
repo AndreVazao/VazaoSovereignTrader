@@ -115,9 +115,8 @@ def test_trust_bundle_rejects_noncanonical_json(trust_material):
 def test_trust_bundle_rejects_invalid_generation(trust_material, generation):
     document = dict(trust_material[2])
     document["generation"] = generation
-    signature = sign_runtime_trust_bundle(document, root_signing_key=trust_material[0])
     with pytest.raises(RuntimeTrustBundleError, match="runtime_trust_bundle_generation_invalid"):
-        _verify(trust_material, document=document, signature=signature)
+        _verify(trust_material, document=document, signature=trust_material[3])
 
 
 def test_trust_bundle_rejects_key_fingerprint_mismatch(trust_material):
