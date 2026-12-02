@@ -219,3 +219,38 @@ def test_manifest_reader_detects_same_size_in_place_mutation(tmp_path: Path, mon
     assert error.value.reason == "vault_manifest_changed_during_read"
     assert manifest.stat().st_size == len(original)
     assert manifest.read_bytes() == original[:-1] + b" "
+
+
+def test_manifest_reader_bounds_memory_when_file_grows_during_read(tmp_path: Path, monkeypatch):
+    root = tmp_path / "vault"
+    initialize_vault(root)
+    manifest = root / MANIFEST_FILENAME
+    original_size = manifest.stat().st_size
+    descriptor = os.open(manifest, os.O_RDONLY)
+    real_read = os.read
+    appended = False
+    consumed = 0
+
+    def append_before_read(fd: int, size: int) -> bytes:
+        nonlocal appended, consumed
+        if not appended:
+            appended = True
+            writer = os.open(manifest, os.O_WRONLY | os.O_APPEND)
+            try:
+                os.write(writer, b"x" * (2 * 1024 * 1024))
+                os.fsync(writer)
+            finally:
+                os.close(writer)
+        data = real_read(fd, size)
+        consumed += len(data)
+        return data
+
+    monkeypatch.setattr(data_vault.os, "read", append_before_read)
+    with pytest.raises(VaultManifestError) as error:
+        data_vault._read_manifest_fd(manifest, descriptor)
+
+    assert error.value.reason == "vault_manifest_changed_during_read"
+    assert appended
+    assert consumed <= original_size + 1
+    assert manifest.stat().st_size == original_size + (2 * 1024 * 1024)
+
