@@ -1,7 +1,7 @@
 # Optional Local AI and On-Demand Service Lifecycle
 
-Date: 2026-10-09
-Status: architecture decision; automatic lifecycle integration is not yet implemented or production-validated.
+Date: 2026-12-02
+Status: the allow-listed Ollama lease supervisor and local context assistant are implemented on main with focused unit tests. Real-model smoke and target-PC resource validation remain pending. Tailscale lifecycle automation and end-to-end Vercel/Android device discovery are not complete. All optional services remain opt-in and outside the trading hot path.
 
 ## Product boundary
 
@@ -23,7 +23,11 @@ VazaoSovereignTrader is the trading product. Claude Code, FCC/NIM, Ollama, Tails
 - Evidence pipeline: turns each suggestion into a versioned hypothesis, then measures it against local data, fees, spread, slippage, latency and out-of-sample results. No model may promote itself or change risk gates.
 - Claude Code/dashboard: a separate engineering workspace for the owner to request code/document improvements. It must not be a required runtime dependency or an autonomous production-code updater for the Trader.
 
-## On-demand service lifecycle — intended contract
+## On-demand service lifecycle — implemented local scope and remaining contract
+
+The current repository implements `PC_ENGINE/services/optional_service_supervisor.py` and uses it from `PC_ENGINE/research/local_context_assistant.py` for the allow-listed Ollama service. The supervisor borrows an already healthy external process, starts only the configured allow-listed command on explicit opt-in, shares concurrent leases, bounds startup, and stops only the exact process instance it started after the final lease and idle grace period. `VST_LOCAL_CONTEXT_AI=auto` is the explicit opt-in; the default is off. Focused tests cover external-service reuse, shared leases, startup-timeout cleanup, allow-list rejection and idempotent release.
+
+This does not establish that an installed model works, fits the constrained target PC, or produces useful output. A real local-model smoke remains pending. The supervisor does not manage Tailscale; automatic Tailscale start/stop leases, authenticated Vercel discovery, device approval and Android pairing remain future work.
 
 A future `OptionalServiceSupervisor` must be allow-listed and lease-based:
 
@@ -65,16 +69,16 @@ Target flow:
 
 ## Next implementation order
 
-1. **Done locally:** implement/test the lease-based Ollama supervisor independently of the trading loop. Six supervisor tests pass; a real-model smoke test remains pending.
-2. **Done locally:** add the local-only AI interface with cached-model detection, bounded I/O, short inference keep-alive, no download and deterministic fallback. Cloud inference is not implemented.
-3. **Done locally:** let successful public-link research optionally use the local model for owner-intent interpretation; model output is advisory only. A focused integration test and a real local inference smoke test remain pending.
+1. **Implemented on main:** the lease-based Ollama supervisor is isolated from the trading loop and covered by focused tests; a real-model smoke test remains pending.
+2. **Implemented on main:** the local-only AI interface has cached-model detection, bounded I/O, no model download and deterministic fallback. Cloud inference is not implemented.
+3. **Implemented on main:** successful public-link research may optionally use the local model for owner-intent interpretation; model output remains advisory only. A real local inference smoke test remains pending.
 4. **Blocked by infrastructure/cost policy:** endpoint-lease routes exist in Vercel source and are deployed, but Vercel currently has zero environment variables and no active Trader/shared-learning Supabase project was found. Do not create/provision a database without first confirming the actual plan and zero-cost implications.
 5. Wire PC and Android to authenticated endpoint discovery, direct Tailscale connection, expiry, revocation and offline UX after backend readiness is proven.
 6. Implement Tailscale lifecycle with session leases only after mobile discovery works; never stop an already-running Tailscale service or one with an active mobile session.
 7. Only enable automatic lifecycle and cloud discovery after tests prove no trading-loop blocking, no unauthorized service termination, no cross-owner endpoint leakage and correct recovery when services are offline.
 
 
-## Implementation checkpoint (2026-10-09)
+## Historical implementation checkpoint — 2026-10-09
 
 Implemented locally, not yet merged to `main`:
 
