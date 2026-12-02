@@ -226,7 +226,7 @@ def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
     try:
         existing = _load_existing_manifest(manifest_path)
     except VaultManifestError as exc:
-        if exc.reason != "vault_manifest_unreadable":
+        if exc.reason not in {"vault_manifest_unreadable", "vault_manifest_changed_during_read"}:
             raise
         existing = None
         last_error: VaultManifestError = exc
@@ -238,7 +238,7 @@ def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
                     break
             except VaultManifestError as retry_error:
                 last_error = retry_error
-                if retry_error.reason != "vault_manifest_unreadable":
+                if retry_error.reason not in {"vault_manifest_unreadable", "vault_manifest_changed_during_read"}:
                     raise
         if existing is None:
             raise last_error
@@ -257,7 +257,7 @@ def initialize_vault(root: str | Path | None = None) -> dict[str, Any]:
                         break
                 except VaultManifestError as exc:
                     last_error = exc
-                    if exc.reason != "vault_manifest_unreadable":
+                    if exc.reason not in {"vault_manifest_unreadable", "vault_manifest_changed_during_read"}:
                         raise
                     time.sleep(0.01)
             if existing is None:
