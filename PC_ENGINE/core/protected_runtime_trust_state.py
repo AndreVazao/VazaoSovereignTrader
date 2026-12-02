@@ -152,8 +152,9 @@ class PosixProtectedTrustStateStore:
     def _atomic_replace(self, data: bytes) -> None:
         temp = self.directory / (".trust-state-" + secrets.token_hex(16) + ".tmp")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(temp, flags, 0o600)
+        fd: int | None = None
         try:
+            fd = os.open(temp, flags, 0o600)
             os.fchmod(fd, 0o600)
             view = memoryview(data)
             while view:
@@ -162,9 +163,8 @@ class PosixProtectedTrustStateStore:
                     _fail("protected_trust_state_write_failed")
                 view = view[written:]
             os.fsync(fd)
-        finally:
             os.close(fd)
-        try:
+            fd = None
             os.replace(temp, self.path)
             dir_fd = os.open(self.directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
@@ -172,6 +172,8 @@ class PosixProtectedTrustStateStore:
             finally:
                 os.close(dir_fd)
         finally:
+            if fd is not None:
+                os.close(fd)
             try:
                 temp.unlink()
             except FileNotFoundError:
@@ -189,7 +191,11 @@ class PosixProtectedTrustStateStore:
                 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
             os.close(fd)
             _fail("protected_trust_state_lock_metadata_invalid")
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as exc:
+            os.close(fd)
+            raise ProtectedTrustStateError("protected_trust_state_lock_failed") from exc
         return fd
 
     def load(self) -> dict[str, Any]:
