@@ -119,7 +119,7 @@ def test_validate_vault_rejects_corrupt_manifest(tmp_path: Path):
     (root / MANIFEST_FILENAME).write_text("{broken", encoding="utf-8")
     result = validate_vault(root)
     assert result["status"] == "invalid"
-    assert result["reason"] == "JSONDecodeError"
+    assert result["reason"] == "vault_manifest_unreadable"
 
 
 def test_initialize_vault_does_not_rewrite_an_existing_manifest(tmp_path: Path):
