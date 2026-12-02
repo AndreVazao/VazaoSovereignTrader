@@ -33,7 +33,7 @@ def trust_material():
     leaf_id = runtime_trust_key_id(leaf)
     document = {
         "generation": 4,
-        "issued_at": "2026-12-02T11:00:00Z",
+        "issued_at": "2026-12-02T03:00:00Z",
         "keys": [{
             "algorithm": "Ed25519",
             "key_id": leaf_id,
