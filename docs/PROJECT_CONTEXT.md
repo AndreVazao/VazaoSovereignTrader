@@ -1,31 +1,30 @@
-# CURRENT AUTHORITATIVE HANDOFF — 2026-11-26 12:40 UTC
+# CURRENT AUTHORITATIVE HANDOFF — 2026-12-02 12:56 UTC
 
-**Repository:** AndreVazao/VazaoSovereignTrader only.  
-**Verified main SHA:** `10e26cde4eca1d83ac22c34b5d4e32e2f55a4e15`.  
-**Latest code integration:** [PR #601](https://github.com/AndreVazao/VazaoSovereignTrader/pull/601), merged 2026-11-26 12:26:59 UTC.  
-**Other recent code integrations:** [#598](https://github.com/AndreVazao/VazaoSovereignTrader/pull/598), [#599](https://github.com/AndreVazao/VazaoSovereignTrader/pull/599), [#600](https://github.com/AndreVazao/VazaoSovereignTrader/pull/600). [PR #596](https://github.com/AndreVazao/VazaoSovereignTrader/pull/596) is also merged.  
-**Open PRs:** 0 at this checkpoint. There is no active reviewed delivery branch. Do not treat retained branch refs as active work without comparing them with current main.  
-**Branch refs:** 53 including main. The retained `feat/connector-supervisor-launch-contract-2026-11-22` branch is diverged (10 commits ahead / 23 behind main) and must not be reused without a fresh review/rebase plan.  
-**Release state:** no formal GitHub Releases. The only current tag returned is `mobile-v0.4.1` at `8a5a54b45b3a8358c136efc0615b088a305f4ef7`, not current main.  
-**Exact-main CI:** [Python run 45819746452](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746452) passed 1,720 tests, 4 skipped and 101 subtests. [Windows run 45819746055](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746055) passed both EXE and installer jobs. The installer completed silent previous-version install, in-place upgrade, engine health smoke, fail-closed uninstall simulation for a DEGRADED market-data service, successful uninstall and Learning Vault marker SHA-256 preservation.  
-**Exact-main artifacts:** [Portable Windows ZIP, artifact 15117052660](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746055/artifacts/15117052660), 65,941,537 bytes; [Windows installer ZIP, artifact 15116798800](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746055/artifacts/15116798800), 283,472,523 bytes.  
-**Workflow scope:** PAPER smoke, Linux connector sandbox, Android APK and Android emulator workflows were not triggered by the latest merged changes. This is not a failure; their path filters did not match. Their older successful runs are not exact-main evidence. Vercel is informational, not a code test. No Snyk check was found on the exact current-main check set; Snyk passed on PR #601's exact head.  
-**Global decision:** VST is not complete and is not physically validated on the target PC. The Windows package has strong exact-main CI evidence, but target-PC acceptance, production connector sandbox integration, Learning Vault backup/restore/isolation, reproducible OOS research evidence, Linux product packaging and Android release validation remain outstanding.
+**Repository:** `AndreVazao/VazaoSovereignTrader` only.  
+**Verified main SHA:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2` (commit 2026-12-02 12:51:38 UTC).  
+**Latest code-bearing integration:** PR #608, resulting code commit `8f89fe256bbb84f4d08bd94ec22534b390db8a36`. PR #607 and #608 are integrated; PR #609 documentation is integrated.  
+**Open PRs:** 0. **Branches:** 2 including main. The only other branch is `docs/refresh-sandbox-readiness-2026-12-02` at `cd283be3e9b20833ce746f443130b90617d68ebc`; it is 4 commits ahead / 1 behind main and has no PR. Do not reuse without reconciliation.  
+**Release state:** no formal GitHub Releases. Tag `mobile-v0.4.1` points to an older commit, not current main.  
+**Exact code-bearing SHA evidence:** `8f89fe256bbb84f4d08bd94ec22534b390db8a36` passed Python run [46825007573](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007573) (1,796 passed, 5 skipped, 101 subtests), PAPER run [46825007612](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007612) (82 passed), and Windows EXE + installer run [46825007639](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007639). Installer evidence includes previous-version install, in-place upgrade, engine health, supervisor lifecycle including DEGRADED recovery, fail-closed uninstall, successful uninstall and Learning Vault SHA-256 preservation.  
+**Current-main applicable evidence:** connector sandbox Linux run [46885375896](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46885375896) passed 122 Bubblewrap/runtime tests on documentation-only main SHA `efe779e0`. Python, Windows and PAPER did not trigger because their path filters did not match; this is neither failure nor pass evidence for those workflows on `efe779e0`. Vercel is informational only.  
+**Artifacts on code SHA `8f89fe25`:** [Windows portable](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007639/artifacts/15576817567), 65,850,607 bytes; [Windows installer](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007639/artifacts/15578255421), 283,416,211 bytes. These are CI artifacts, not formal releases and not physical-PC acceptance.  
+**Governance:** `main.protected=false`; rulesets endpoint returned an empty list. Issue [#605](https://github.com/AndreVazao/VazaoSovereignTrader/issues/605) remains open. Do not claim branch protection.  
+**Critical blockers:** third-party connectors remain disabled because production trust provisioning, immutable verification-to-execution identity, registry/supervisor integration, provider egress and Windows OS isolation are incomplete. Learning Vault backup/restore and migration recovery are not fully demonstrated. Physical Windows 10 / approximately 3 GB RAM acceptance under issue [#560](https://github.com/AndreVazao/VazaoSovereignTrader/issues/560) remains outstanding. Linux full-product distribution, Android physical release, LAN/Tailscale discovery, reproducible out-of-sample research validation and durable organization isolation also remain incomplete.
 
 ## Current readiness audit
 
-The full matrix, exact-SHA evidence, workflow applicability, artifact references, open issue #560, governance status, residual risks and next gates are maintained in [PRODUCT_READINESS_2026-11-26.md](PRODUCT_READINESS_2026-11-26.md).
+See [PRODUCT_READINESS_2026-12-02.md](PRODUCT_READINESS_2026-12-02.md) for the dated readiness matrix, exact-SHA evidence, open blockers and acceptance gates. This file is the current handoff; sections below are historical records and must not be used as live repository state.
 
 ## Current operating invariants
 
-- PAPER-only; no LIVE activation, orders, transfers, withdrawals or financial operations.
-- Initial public market-data collection requires no exchange credentials.
-- Do not configure private exchange credentials or link accounts during the current first-install milestone.
-- Keep third-party connectors disabled until production OS isolation is integrated and independently validated on each supported platform.
-- A green Vercel preview is not a code test. Do not claim an untriggered path-filtered workflow passed on the current SHA.
-- Do not claim physical Windows/Linux/Android validation from GitHub Actions.
-- Main currently reports protected=false and the repository rulesets endpoint returned an empty list. No settings were changed in this audit; repository-owner review is required to enforce branch checks/reviews.
-- Keep one active implementation PR at a time, branch from a freshly verified main SHA, never edit main directly, and merge only after applicable exact-HEAD checks and security gates pass.
+- PAPER-only. No LIVE activation, real orders, transfers, withdrawals or financial operations.
+- Public market-data collection first; no private exchange credentials in this milestone.
+- Keep third-party connectors disabled until OS isolation and trust controls are integrated and independently validated on each supported platform.
+- Never infer a pass from a workflow that did not trigger because of path filters.
+- GitHub Actions do not prove physical Windows, Linux or Android acceptance.
+- A green Vercel preview is not a code test.
+- Do not edit `main` directly. Use a branch and PR; merge only after applicable exact-HEAD checks and security gates pass.
+- Keep the Office Kit and other separate backends outside this repository's scope.
 
 
 ---
