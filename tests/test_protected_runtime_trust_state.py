@@ -5,6 +5,8 @@ import stat
 
 import pytest
 
+import PC_ENGINE.core.protected_runtime_trust_state as trust_state
+
 from PC_ENGINE.core.protected_runtime_trust_state import (
     PosixProtectedTrustStateStore,
     ProtectedTrustStateError,
@@ -98,3 +100,16 @@ def test_directory_and_state_modes_are_exact(store):
     store.initialize()
     assert stat.S_IMODE(store.directory.stat().st_mode) == 0o700
     assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
+
+
+
+def test_atomic_write_failure_removes_temporary_file(store, monkeypatch):
+    def fail_write(_fd, _data):
+        raise OSError("simulated disk write failure")
+
+    monkeypatch.setattr(trust_state.os, "write", fail_write)
+    with pytest.raises(OSError, match="simulated disk write failure"):
+        store.initialize()
+
+    assert not store.path.exists()
+    assert list(store.directory.glob(".trust-state-*.tmp")) == []
