@@ -23,7 +23,7 @@ This note is deliberately specific to the current client and backend, based on s
 8. [ ] Add integration tests for legacy-config migration, mocked LAN success/failover, both offline, 401/403 handling, and proof that POST is not replayed. Current CI tests cover the pure endpoint helpers only.
 9. Validate on a physical Android device, capturing startup logcat and switching between home Wi-Fi and Tailscale. CI build success is not a substitute for these tests.
 
-## Current status — 2026-10-20
+## Historical validation checkpoint — 2026-10-20
 
 - Dual endpoint fields and GET-only network failover are implemented in the Android client on PR #388.
 - The current test suite validates endpoint normalization/order and the GET-only failover policy. The Android workflow's endpoint unit-test step and debug APK build both passed on run 45: https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/39419467665.
