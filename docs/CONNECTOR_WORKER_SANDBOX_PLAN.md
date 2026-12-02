@@ -1,7 +1,7 @@
 # Connector Worker Sandbox — implementation plan
 
-**Current status (2026-11-30):** `main` remains `ac4709b9eda911fbbe8c9a54b12f1a06759bffd8`. PR #607 HEAD `ae26dffb603e2a22c60bbd3d009a303b53c347cc` passed exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and Windows installer workflows (runs `46320417968`, `46320417963`, `46320417901` and `46320417982`; both Windows jobs succeeded). PR #607 remains Draft and is not merged. The production supervisor/ConnectorRegistry still does not launch untrusted third-party workers through the manifest-backed Bubblewrap path. Production trust-store provisioning/rotation, TOCTOU-resistant launch, provider-specific egress, Windows filesystem/network isolation and production lifecycle integration remain blockers. Keep third-party connector execution disabled.
-**Last reviewed:** 2026-11-29
+**Current status (2026-12-02):** `main` is `c363ce3fbce533dc7dc33ce93506d094085e858b`; the latest code-bearing main commit is `8f89fe256bbb84f4d08bd94ec22534b390db8a36` (PR #608), with PR #609 adding documentation-only changes afterward. PR #607 was merged at `97e008fa663777b7dd62da1102f0505b94224680` from exact HEAD `190e181c1168fe5153f7deb2a5f269663ca1c7ce`; its exact-head Python, PAPER, Linux Bubblewrap, Windows EXE and installer checks passed. The merge SHA passed Python, PAPER and Linux checks; its Windows push run was cancelled by workflow concurrency, then the subsequent PR #608 merge SHA `8f89fe256bbb84f4d08bd94ec22534b390db8a36` passed Python (1,796 passed, 5 skipped, 101 subtests), PAPER (82 passed), and both Windows EXE/installer jobs. The Linux sandbox workflow did not rerun on `8f89fe` because PR #608 changed only `PC_ENGINE/core/data_vault.py` and `tests/test_data_vault.py`; the sandbox code was unchanged from the tested `97e008` SHA. The Windows installer smoke on `8f89fe` exercised silent install, in-place upgrade, engine health, installed market-data supervisor start/stop/restart/degraded recovery, fail-closed uninstall and Learning Vault SHA-256 preservation. PR #609 (`c363ce3`) only changed CI-policy and Windows Vault documentation; its paths do not trigger code workflows. The production supervisor/ConnectorRegistry still does not launch third-party workers through the manifest-backed Bubblewrap path. PR #607's Ed25519 runtime-inventory implementation remains a prototype, not a production trust store, signer, installer integration or launch gate. Production trust-bundle provisioning/rotation, TOCTOU-resistant launch, provider-specific egress and Windows filesystem/network isolation remain blockers. Keep third-party connector execution disabled.
+**Last reviewed:** 2026-12-02
 **Historical base:** `05d4e7c9123e29780d26b12b56fba3f20d5440e7` (PR #577 merge commit; includes PR #576; not the current main SHA)
 
 ## Current enforced worker controls on main
@@ -15,7 +15,7 @@ The one-shot worker currently provides:
 
 These controls do not isolate filesystem access or restrict network egress. The worker remains disconnected from the live connector registry. Do not execute untrusted third-party adapters.
 
-## Work in the current PR
+## Implementation merged in PR #607
 
 `PC_ENGINE/core/connector_runtime_manifest.py` now validates an explicit runtime closure:
 - Requires an absolute, existing, non-symlinked executable and explicit regular-file/directory entries.
