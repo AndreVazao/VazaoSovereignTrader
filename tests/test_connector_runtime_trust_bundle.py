@@ -167,7 +167,7 @@ def test_trust_bundle_rejects_future_issue_time(trust_material):
 
 def test_trust_bundle_rejects_active_key_outside_validity(trust_material):
     document = dict(trust_material[2])
-    document["keys"] = [dict(document["keys"][0], not_after="2026-12-01T00:00:00Z")]
+    document["keys"] = [dict(document["keys"][0], not_after="2026-12-02T04:00:00Z")]
     signature = sign_runtime_trust_bundle(document, root_signing_key=trust_material[0])
     with pytest.raises(RuntimeTrustBundleError, match="runtime_trust_bundle_active_key_outside_validity"):
         _verify(trust_material, document=document, signature=signature)
