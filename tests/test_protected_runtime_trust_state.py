@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import os
+import stat
+
+import pytest
+
+from PC_ENGINE.core.protected_runtime_trust_state import (
+    PosixProtectedTrustStateStore,
+    ProtectedTrustStateError,
+)
+
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX protected-state backend")
+
+
+@pytest.fixture
+def store(tmp_path):
+    directory = tmp_path / "admin-state"
+    directory.mkdir(mode=0o700)
+    os.chmod(directory, 0o700)
+    return PosixProtectedTrustStateStore(directory / "trust-state.json", expected_uid=os.getuid())
+
+
+def test_initialization_is_exclusive_and_loads_canonical_state(store):
+    state = store.initialize(generation=3)
+    assert state["generation"] == 3
+    assert store.load() == state
+    with pytest.raises(ProtectedTrustStateError, match="already_initialized"):
+        store.initialize(generation=3)
+
+
+def test_advance_requires_strictly_increasing_generation(store):
+    store.initialize(generation=3)
+    with pytest.raises(ProtectedTrustStateError, match="generation_not_increasing"):
+        store.advance(generation=3, revoked_key_ids=[])
+    assert store.advance(generation=4, revoked_key_ids=[])["generation"] == 4
+
+
+def test_revocations_are_monotonic(store):
+    revoked = "a" * 64
+    store.initialize(generation=3, revoked_key_ids=[revoked])
+    with pytest.raises(ProtectedTrustStateError, match="revocation_rollback"):
+        store.advance(generation=4, revoked_key_ids=[])
+    assert store.load()["revoked_key_ids"] == [revoked]
+
+
+def test_rejects_directory_permission_drift(store):
+    store.initialize()
+    os.chmod(store.directory, 0o750)
+    with pytest.raises(ProtectedTrustStateError, match="directory_permissions_invalid"):
+        store.load()
+
+
+def test_rejects_state_file_mode_drift(store):
+    store.initialize()
+    os.chmod(store.path, 0o644)
+    with pytest.raises(ProtectedTrustStateError, match="file_metadata_invalid"):
+        store.load()
+
+
+def test_rejects_symlink_state_file(store):
+    store.initialize()
+    original = store.path.read_bytes()
+    store.path.unlink()
+    target = store.directory / "target"
+    target.write_bytes(original)
+    os.chmod(target, 0o600)
+    store.path.symlink_to(target)
+    with pytest.raises(ProtectedTrustStateError, match="open_failed"):
+        store.load()
+
+
+def test_rejects_hard_link_state_file(store):
+    store.initialize()
+    linked = store.directory / "linked"
+    os.link(store.path, linked)
+    with pytest.raises(ProtectedTrustStateError, match="file_metadata_invalid"):
+        store.load()
+
+
+def test_corrupt_state_is_preserved_and_fails_closed(store):
+    store.initialize()
+    store.path.write_bytes(b'{"generation":1}')
+    os.chmod(store.path, 0o600)
+    before = store.path.read_bytes()
+    with pytest.raises(ProtectedTrustStateError):
+        store.load()
+    assert store.path.read_bytes() == before
+
+
+def test_rejects_noncanonical_revocation_list(store):
+    with pytest.raises(ProtectedTrustStateError, match="revocations_not_canonical"):
+        store.initialize(generation=1, revoked_key_ids=["b" * 64, "a" * 64])
+
+
+def test_directory_and_state_modes_are_exact(store):
+    store.initialize()
+    assert stat.S_IMODE(store.directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
