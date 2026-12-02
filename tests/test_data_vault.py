@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+import PC_ENGINE.core.data_vault as data_vault
 from PC_ENGINE.core.data_vault import (
     MANIFEST_FILENAME,
     VAULT_DIRNAME,
@@ -183,3 +185,37 @@ def test_concurrent_vault_initialization_creates_one_valid_manifest(tmp_path: Pa
     assert payload["schema_version"] == 1
     assert all(result["manifest"] == payload for result in results)
     assert manifest.stat().st_nlink == 1
+
+
+
+def test_manifest_reader_detects_same_size_in_place_mutation(tmp_path: Path, monkeypatch):
+    if not hasattr(os, "pwrite"):
+        pytest.skip("pwrite is unavailable on this platform")
+    root = tmp_path / "vault"
+    initialize_vault(root)
+    manifest = root / MANIFEST_FILENAME
+    original = manifest.read_bytes()
+    assert original.endswith(b"\\n")
+    descriptor = os.open(manifest, os.O_RDONLY)
+    real_read = os.read
+    mutated = False
+
+    def mutate_before_read(fd: int, size: int) -> bytes:
+        nonlocal mutated
+        if not mutated:
+            mutated = True
+            writer = os.open(manifest, os.O_WRONLY)
+            try:
+                os.pwrite(writer, b" ", len(original) - 1)
+                os.fsync(writer)
+            finally:
+                os.close(writer)
+        return real_read(fd, size)
+
+    monkeypatch.setattr(data_vault.os, "read", mutate_before_read)
+    with pytest.raises(VaultManifestError) as error:
+        data_vault._read_manifest_fd(manifest, descriptor)
+
+    assert error.value.reason == "vault_manifest_changed_during_read"
+    assert manifest.stat().st_size == len(original)
+    assert manifest.read_bytes() == original[:-1] + b" "
