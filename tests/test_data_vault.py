@@ -195,7 +195,7 @@ def test_manifest_reader_detects_same_size_in_place_mutation(tmp_path: Path, mon
     initialize_vault(root)
     manifest = root / MANIFEST_FILENAME
     original = manifest.read_bytes()
-    assert original.endswith(b"\\n")
+    assert original.endswith(b"\n")
     descriptor = os.open(manifest, os.O_RDONLY)
     real_read = os.read
     mutated = False
