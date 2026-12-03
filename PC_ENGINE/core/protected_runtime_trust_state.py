@@ -2,9 +2,13 @@
 
 This is a Linux/POSIX persistence primitive, not a hardware anti-rollback
 counter. Production use requires an administrator-owned directory (normally
-/root-owned) that is not writable by the VST service account. Windows is
-intentionally unsupported until an equivalent ACL + anti-rollback backend is
-implemented and independently tested.
+/root-owned) that is not writable by the VST service account. The operator must
+also ensure every ancestor from the trusted filesystem root to that directory
+is administrator-controlled and cannot be replaced or redirected by the VST
+service account. This store validates the final directory only; it does not
+walk or validate ancestor path components. Windows is intentionally unsupported
+until an equivalent ACL + anti-rollback backend is implemented and independently
+tested.
 """
 from __future__ import annotations
 
@@ -75,7 +79,8 @@ class PosixProtectedTrustStateStore:
             _fail("protected_trust_state_directory_permissions_invalid")
 
     def _read_regular(self, path: Path, *, missing_ok: bool) -> bytes | None:
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        flags = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
         try:
             fd = os.open(path, flags)
         except FileNotFoundError:
@@ -150,6 +155,8 @@ class PosixProtectedTrustStateStore:
         ).encode("ascii")
 
     def _atomic_replace(self, data: bytes) -> None:
+        if len(data) > _MAX_STATE_BYTES:
+            _fail("protected_trust_state_size_limit_exceeded")
         temp = self.directory / (".trust-state-" + secrets.token_hex(16) + ".tmp")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         fd: int | None = None
