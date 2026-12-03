@@ -190,3 +190,23 @@ def test_atomic_replace_failure_removes_temporary_file(store, monkeypatch):
 
     assert not store.path.exists()
     assert list(store.directory.glob(".trust-state-*.tmp")) == []
+
+
+def test_oversized_encoded_state_is_rejected_without_replacing_current_state(store):
+    store.initialize()
+    before = store.path.read_bytes()
+    revoked = [f"{index:064x}" for index in range(1100)]
+    with pytest.raises(ProtectedTrustStateError, match="size_limit_exceeded"):
+        store.advance(generation=2, revoked_key_ids=revoked)
+    assert store.path.read_bytes() == before
+    assert store.load()["generation"] == 1
+
+
+def test_fifo_state_path_is_rejected_without_blocking(store):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO is unavailable on this platform")
+    store.initialize()
+    store.path.unlink()
+    os.mkfifo(store.path, 0o600)
+    with pytest.raises(ProtectedTrustStateError, match="file_metadata_invalid"):
+        store.load()
