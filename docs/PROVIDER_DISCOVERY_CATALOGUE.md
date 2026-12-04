@@ -1,0 +1,24 @@
+# Provider discovery catalogue
+
+The VST provider catalogue is open-ended. It is not limited to Binance, Coinbase, OKX, BingX or any fixed list.
+
+## Current implementation
+
+`PC_ENGINE/services/provider_discovery.py` enumerates the exchange IDs in the already-installed CCXT package and inspects each exchange's local `describe()` metadata. It records only known public market-data method declarations and sanitized HTTPS API origins. It does not call `load_markets`, make HTTP requests, authenticate, install packages, register adapters or execute provider API methods.
+
+The output explicitly marks every candidate as `DISCOVERED_UNREVIEWED`, with `security_reviewed=false`, `owner_approved=false`, `registered=false` and `execution_allowed=false`. Emulated methods are distinguished from native support. Unknown methods are ignored rather than inferred.
+
+This is discovery of the locally installed CCXT catalogue, not internet-wide crawling. Additional official provider directories and user-supplied documentation sources can be added as separate metadata-only discovery sources after their provenance and parsing rules are reviewed.
+
+## Security boundary
+
+- CCXT package code is already-installed trusted application dependency; this discovery function does not install or load arbitrary third-party adapter packages.
+- No exchange credentials are accepted or read.
+- API origins are reduced to HTTPS host origins; credentials, paths, query strings, non-HTTPS URLs, nonstandard ports, localhost and non-global IP addresses are discarded.
+- DNS is not resolved and no connectivity claim is made. Actual egress must be enforced by the worker/OS sandbox, not by this metadata parser.
+- Constructor/metadata exceptions are sanitized to exception type only.
+- Candidate discovery never grants a connector runtime capability.
+
+## Next stages
+
+Official API documentation analysis, normalized capability mapping, adapter generation, dependency/provenance verification, isolated adversarial tests, signed security evidence, explicit owner approval and revocable activation remain separate gates. The existing public CCXT adapter still exposes only bounded ticker, OHLCV and order-book reads. This discovery change does not broaden that adapter or change PAPER mode.
