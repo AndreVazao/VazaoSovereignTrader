@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import pytest
+
+from PC_ENGINE.services import provider_discovery as module
+
+
+class FakeExchange:
+    constructed = []
+
+    def __init__(self, config):
+        self.config = config
+        type(self).constructed.append(config)
+
+    def describe(self):
+        return {
+            "name": "Example Venue",
+            "version": "v3",
+            "has": {
+                "fetchTicker": True,
+                "fetchOHLCV": True,
+                "fetchOrderBook": True,
+                "fetchTrades": "emulated",
+                "fetchBalance": True,
+                "createOrder": True,
+                "fetchFundingRate": False,
+            },
+            "urls": {
+                "api": {
+                    "public": "https://api.example.com/v3?token=do-not-return",
+                    "private": "https://api.example.com/private",
+                    "bad_http": "http://insecure.example.com",
+                    "loopback": "https://127.0.0.1/api",
+                    "local": "https://localhost/api",
+                    "credentialed": "https://user:pass@api.example.com",
+                    "port": "https://api.example.com:8443",
+                }
+            },
+        }
+
+
+def setup_catalogue(monkeypatch):
+    FakeExchange.constructed = []
+    monkeypatch.setattr(module.ccxt, "exchanges", ["example", "example", "second"])
+    monkeypatch.setattr(module.ccxt, "example", FakeExchange, raising=False)
+    monkeypatch.setattr(module.ccxt, "second", FakeExchange, raising=False)
+
+
+def test_discovery_is_metadata_only_and_does_not_register(monkeypatch):
+    setup_catalogue(monkeypatch)
+    result = module.discover_ccxt_providers()
+
+    assert result["candidate_count"] == 2
+    assert result["network_requests"] == 0
+    assert result["authentication_attempted"] is False
+    assert result["connectors_registered"] is False
+    assert result["provider_code_executed"] is False
+    assert result["execution_allowed"] is False
+    assert all(item["owner_approved"] is False for item in result["candidates"])
+    assert len(FakeExchange.constructed) == 2
+
+
+def test_discovery_maps_only_known_public_metadata_methods(monkeypatch):
+    setup_catalogue(monkeypatch)
+    item = module.discover_ccxt_providers()["candidates"][0]
+
+    assert item["supported_public_operations"] == ["ohlcv", "order_book", "ticker"]
+    assert item["emulated_operations"] == ["trades"]
+    assert "balance" not in item["supported_public_operations"]
+    assert "create_order" not in item["supported_public_operations"]
+
+
+def test_api_urls_are_reduced_to_safe_https_origins(monkeypatch):
+    setup_catalogue(monkeypatch)
+    item = module.discover_ccxt_providers()["candidates"][0]
+
+    assert item["https_api_origins"] == ["https://api.example.com"]
+    assert all("token" not in origin and "private" not in origin for origin in item["https_api_origins"])
+
+
+@pytest.mark.parametrize("value", [0, -1, 501, True, 1.5, "2", None])
+def test_invalid_limits_fail_closed(monkeypatch, value):
+    setup_catalogue(monkeypatch)
+    with pytest.raises(module.ProviderDiscoveryError, match="invalid_discovery_limit"):
+        module.discover_ccxt_providers(limit=value)
+
+
+def test_bounded_discovery_marks_catalogue_truncated(monkeypatch):
+    setup_catalogue(monkeypatch)
+    result = module.discover_ccxt_providers(limit=1)
+
+    assert result["candidate_count"] == 1
+    assert result["truncated"] is True
+
+
+def test_failed_exchange_metadata_is_sanitized(monkeypatch):
+    class BrokenExchange:
+        def __init__(self, config):
+            pass
+
+        def describe(self):
+            raise RuntimeError("https://secret.example/private?key=secret")
+
+    monkeypatch.setattr(module.ccxt, "exchanges", ["broken"])
+    monkeypatch.setattr(module.ccxt, "broken", BrokenExchange, raising=False)
+
+    result = module.discover_ccxt_providers()
+    assert result["failed_candidates"] == [{"venue": "broken", "reason": "RuntimeError"}]
+    assert "secret" not in str(result)
+
+
+def test_non_https_and_non_global_addresses_are_never_returned():
+    assert module._safe_api_origins({
+        "a": "http://api.example.com",
+        "b": "https://10.0.0.2/v1",
+        "c": "https://[::1]/v1",
+        "d": "https://service.internal/v1",
+        "e": "https://api.example.org/v2",
+    }) == ["https://api.example.org"]
+
+
+def test_non_dictionary_catalogue_fails_closed(monkeypatch):
+    monkeypatch.setattr(module.ccxt, "exchanges", "not-a-list")
+    with pytest.raises(module.ProviderDiscoveryError, match="invalid_ccxt_exchange_catalog"):
+        module.discover_ccxt_providers()
