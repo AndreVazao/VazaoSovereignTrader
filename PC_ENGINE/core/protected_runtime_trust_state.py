@@ -3,10 +3,11 @@
 This is a Linux/POSIX persistence primitive, not a hardware anti-rollback
 counter. Production use requires an administrator-owned directory (normally
 /root-owned) that is not writable by the VST service account. The operator must
-also ensure every ancestor from the trusted filesystem root to that directory
-is administrator-controlled and cannot be replaced or redirected by the VST
-service account. This store validates the final directory only; it does not
-walk or validate ancestor path components. Windows is intentionally unsupported
+also ensure every ancestor from the filesystem root to that directory is
+administrator-controlled. The implementation rejects symlink components,
+non-directory components, non-administrator-owned ancestors, and writable
+ancestors unless they are root-owned sticky directories (such as /tmp).
+Windows is intentionally unsupported
 until an equivalent ACL + anti-rollback backend is implemented and independently
 tested.
 """
@@ -64,11 +65,35 @@ class PosixProtectedTrustStateStore:
         if type(expected_uid) is not int or expected_uid < 0:
             _fail("protected_trust_state_owner_invalid")
         self.path = Path(path)
+        if not self.path.is_absolute() or ".." in self.path.parts:
+            _fail("protected_trust_state_path_invalid")
         self.directory = self.path.parent
         self.expected_uid = expected_uid
         self.lock_path = self.directory / (self.path.name + ".lock")
 
     def _check_directory(self) -> None:
+        # Validate every lexical path component without resolving through
+        # symlinks. A safe final directory is insufficient if an untrusted
+        # account can replace one of its ancestors and redirect future opens.
+        current = Path(self.directory.anchor)
+        for component in self.directory.parts[1:]:
+            current = current / component
+            try:
+                info = os.lstat(current)
+            except OSError as exc:
+                raise ProtectedTrustStateError(
+                    "protected_trust_state_directory_unavailable"
+                ) from exc
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                _fail("protected_trust_state_directory_ancestor_type_invalid")
+            if info.st_uid not in {self.expected_uid, 0}:
+                _fail("protected_trust_state_directory_ancestor_owner_invalid")
+            mode = stat.S_IMODE(info.st_mode)
+            if mode & 0o022:
+                root_sticky = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
+                if not root_sticky:
+                    _fail("protected_trust_state_directory_ancestor_permissions_invalid")
+
         try:
             info = os.lstat(self.directory)
         except OSError as exc:
