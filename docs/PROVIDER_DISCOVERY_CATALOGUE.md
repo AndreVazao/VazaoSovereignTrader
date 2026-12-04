@@ -6,6 +6,8 @@ The VST provider catalogue is open-ended. It is not limited to Binance, Coinbase
 
 `PC_ENGINE/services/provider_discovery.py` enumerates the exchange IDs in the already-installed CCXT package and inspects each exchange's local `describe()` metadata. It records only known public market-data method declarations and sanitized HTTPS API origins. It does not call `load_markets`, make HTTP requests, authenticate, install packages, register adapters or execute provider API methods.
 
+Discovery instantiates each already-installed CCXT exchange class and calls its local `describe()` method. This does execute trusted local CCXT metadata code; it does not call provider API methods, perform network I/O, authenticate or execute arbitrary third-party plugin packages. The output reports this distinction explicitly (`local_ccxt_metadata_code_invoked=true`, `provider_api_methods_called=false`, `third_party_plugin_code_executed=false`).
+
 The output explicitly marks every candidate as `DISCOVERED_UNREVIEWED`, with `security_reviewed=false`, `owner_approved=false`, `registered=false` and `execution_allowed=false`. Emulated methods are distinguished from native support. Unknown methods are ignored rather than inferred.
 
 This is discovery of the locally installed CCXT catalogue, not internet-wide crawling. Additional official provider directories and user-supplied documentation sources can be added as separate metadata-only discovery sources after their provenance and parsing rules are reviewed.
