@@ -123,3 +123,14 @@ def test_non_dictionary_catalogue_fails_closed(monkeypatch):
     monkeypatch.setattr(module.ccxt, "exchanges", "not-a-list")
     with pytest.raises(module.ProviderDiscoveryError, match="invalid_ccxt_exchange_catalog"):
         module.discover_ccxt_providers()
+
+
+def test_mixed_type_catalogue_entries_do_not_abort_discovery(monkeypatch):
+    monkeypatch.setattr(module.ccxt, "exchanges", ["example", 7, None, "second"])
+    monkeypatch.setattr(module.ccxt, "example", FakeExchange, raising=False)
+    monkeypatch.setattr(module.ccxt, "second", FakeExchange, raising=False)
+
+    result = module.discover_ccxt_providers()
+
+    assert result["candidate_count"] == 2
+    assert {item["venue"] for item in result["candidates"]} == {"example", "second"}
