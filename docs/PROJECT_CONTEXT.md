@@ -1922,3 +1922,16 @@ Review points before merge:
 - Latest branch HEAD at this documentation update is tracked by PR #578. The last fully validated SHA remains `2a1875cf99798ca147bc3e4218e7b14f24524c63`; newer code has no confirmed exact-HEAD CI result yet.
 - The manifest-backed builder is not integrated into `IsolatedConnectorAdapter`, worker supervision, `ConnectorRegistry` or installer. The legacy builder path still mounts broad host roots. Python runtime closure, TOCTOU-resistant immutable packaging, Windows filesystem/network isolation and provider-specific egress remain unresolved.
 - Do not enable third-party connectors or claim production isolation. Keep Linux network deny-all and VST PAPER-only. No exchange credentials, private accounts, LIVE mode or financial actions.
+
+
+## Provider discovery and adapter policy — 2026-12-04
+
+The product is not restricted to Binance, Coinbase, OKX or BingX. Provider discovery is open-ended across exchanges, brokers, market-data providers, wallets and other owner-selected services. Discovery is advisory metadata only: it never installs, registers, authenticates or executes a provider.
+
+The existing built-in public CCXT adapter accepts any venue present in the installed CCXT catalogue, subject to the adapter's public-only contract. Its current normalized outputs are ticker fields (timestamp, last, bid, ask, high, low, base/quote volume), OHLCV candles, and order-book timestamp/bids/asks. It does not currently expose public trades, funding, open interest, liquidation feeds, options metadata or private account data. Venue presence in CCXT is not equivalent to security review or production approval.
+
+See PROVIDER_DISCOVERY_AND_ADAPTER_LIFECYCLE.md for the mandatory discover → inspect → map capabilities → prepare adapter → verify provenance → isolated tests → security evidence → explicit owner approval → narrowly scoped activation → monitoring/revocation lifecycle. No discovered provider receives VST strategy, Learning Vault, risk-engine, credential-store or execution-authority access.
+
+## Final CI update — PR #612 HEAD c8099b5
+
+The Windows EXE and installer workflow run https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593576 has now completed successfully: both jobs passed. Installer smoke completed previous-version install, upgrade, launch, health, uninstall and Learning Vault preservation. Exact-head Python (1,821 passed, 5 skipped, 101 subtests), Linux sandbox (147 passed) and PAPER workflows also passed. Hosted CI does not replace physical target-PC acceptance. PR #612 remains Draft pending independent human security approval and production integration gates.
