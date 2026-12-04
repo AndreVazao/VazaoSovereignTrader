@@ -32,6 +32,7 @@ jobs:
           python-version: '3.11'
       - name: Install dependencies
         run: pip install -r requirements-pc.txt pytest
+      # The full tests tree includes adversarial protected-runtime trust-state coverage.
       - name: Run test suite
         env:
           PYTHONPATH: ${{ github.workspace }}
