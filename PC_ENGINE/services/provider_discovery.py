@@ -176,7 +176,9 @@ def discover_ccxt_providers(*, limit: int = _MAX_VENUES) -> dict[str, Any]:
         "authentication_attempted": False,
         "packages_installed": False,
         "connectors_registered": False,
-        "provider_code_executed": False,
+        "provider_api_methods_called": False,
+        "local_ccxt_metadata_code_invoked": True,
+        "third_party_plugin_code_executed": False,
         "execution_allowed": False,
         "approval_required": True,
         "truncated": (
