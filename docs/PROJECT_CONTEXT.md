@@ -1,29 +1,29 @@
-# CURRENT AUTHORITATIVE HANDOFF — 2026-12-04 06:20 UTC
+# CURRENT AUTHORITATIVE HANDOFF — 2026-12-04 07:32 UTC
 
 **Repository:** `AndreVazao/VazaoSovereignTrader` only.  
 **Verified main SHA:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2` (unchanged during this development cycle).  
 **Open PRs:** #612 (protected runtime trust state, implementation) and #611 (documentation synchronization). Neither has been merged.  
-**PR #612 branch:** `feat/protected-runtime-trust-state-2026-12-02`; current HEAD `738f10a212767f4f89ab39240bd3c04268a17190`.  
+**PR #612 branch:** `feat/protected-runtime-trust-state-2026-12-02`; current HEAD `c8099b5b2750cf97e2323cf18762aa0e7e3f68a0`.  
 **PR #611 branch:** `docs/authoritative-readiness-2026-12-02`; read its live PR metadata for the latest documentation HEAD.  
 **Release state:** no formal GitHub Release established by this checkpoint.  
 **Main integrity:** no direct main edits. Main remains `efe779e...`.
 
 ## Exact-HEAD validation — PR #612
 
-Latest code HEAD `738f10a212767f4f89ab39240bd3c04268a17190`:
+Latest code HEAD `c8099b5b2750cf97e2323cf18762aa0e7e3f68a0`:
 
 - [Python — run 47280093678](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093678): **1,819 passed, 5 skipped, 101 subtests passed**.
 - [Connector sandbox Linux — run 47280093665](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093665): **145 passed**.
 - [PAPER — run 47280093762](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093762): **passed**.
 - [Windows EXE — run 47280093744](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093744): EXE build and smoke-test job passed; installer job was still building the previous-version installer at checkpoint time. Do not classify the full Windows workflow as passed until the installer job completes.
 
-The immediately preceding code HEAD `d26fc427fa13ae4d2c66d9afeb5a4d0ff0d3fdbe` passed all four workflows, but it predates the ancestor-path hardening in `738f10a`. Do not substitute that older evidence for current-HEAD validation.
+The preceding code HEAD `738f10a212767f4f89ab39240bd3c04268a17190` passed all four workflows, but it predates the filesystem-root ancestor and lock-name alias fixes in `c8099b5`. Do not substitute that older evidence for current-HEAD validation.
 
 ## PR #612 implementation and review
 
-The POSIX trust-state primitive enforces canonical state, monotonic generation, append-only revocations, bounded reads/writes, exclusive locking, atomic durable replacement, and rejection of symlinks, hard links and special files. It checks every absolute directory component using `lstat`, rejects non-directory and symlink ancestors, rejects untrusted ownership and unsafe group/world-writable ancestors, and allows root-owned sticky writable directories such as `/tmp`. Relative paths and `..` traversal are rejected. Windows explicitly remains unsupported.
+The POSIX trust-state primitive enforces canonical state, monotonic generation, append-only revocations, bounded reads/writes, exclusive locking, atomic durable replacement, and rejection of symlinks, hard links and special files. It checks every absolute directory component including `/` using `lstat`, rejects non-directory and symlink ancestors, rejects untrusted ownership and unsafe group/world-writable ancestors, and allows root-owned sticky writable directories such as `/tmp`. Relative paths and `..` traversal are rejected. State filenames ending in `.lock` are rejected to prevent state/lock inode aliasing across store instances. Windows explicitly remains unsupported.
 
-Four original CodeRabbit findings (workflow path filters, ancestor redirection, FIFO blocking, oversized encoded state) were corrected, answered and resolved in the PR. An incremental review was requested for HEAD `738f10a`; no new review findings are recorded at this checkpoint. This is not an independent human security approval.
+Four original CodeRabbit findings (workflow path filters, ancestor redirection, FIFO blocking, oversized encoded state) were corrected and resolved. The latest incremental review found that `/` itself was not checked and that state filenames could alias another store's lock file. Both were fixed on HEAD `c8099b5` with regression tests and review replies; reviewer resolution is pending. This is not an independent human security approval.
 
 ## Operating invariants and blockers
 
