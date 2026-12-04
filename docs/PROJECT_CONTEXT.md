@@ -1,24 +1,11 @@
-# CURRENT AUTHORITATIVE HANDOFF — 2026-12-02 12:56 UTC
-
-**Repository:** `AndreVazao/VazaoSovereignTrader` only.  
-**Verified main SHA:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2` (commit 2026-12-02 12:51:38 UTC).  
-**Latest code-bearing integration:** PR #608, resulting code commit `8f89fe256bbb84f4d08bd94ec22534b390db8a36`. PR #607 and #608 are integrated; PR #609 documentation is integrated.  
-**Open PRs:** 0. **Branches:** 2 including main. The only other branch is `docs/refresh-sandbox-readiness-2026-12-02` at `cd283be3e9b20833ce746f443130b90617d68ebc`; it is 4 commits ahead / 1 behind main and has no PR. Do not reuse without reconciliation.  
-**Release state:** no formal GitHub Releases. Tag `mobile-v0.4.1` points to an older commit, not current main.  
-**Exact code-bearing SHA evidence:** `8f89fe256bbb84f4d08bd94ec22534b390db8a36` passed Python run [46825007573](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007573) (1,796 passed, 5 skipped, 101 subtests), PAPER run [46825007612](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007612) (82 passed), and Windows EXE + installer run [46825007639](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007639). Installer evidence includes previous-version install, in-place upgrade, engine health, supervisor lifecycle including DEGRADED recovery, fail-closed uninstall, successful uninstall and Learning Vault SHA-256 preservation.  
-**Current-main applicable evidence:** connector sandbox Linux run [46885375896](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46885375896) passed 122 Bubblewrap/runtime tests on documentation-only main SHA `efe779e0`. Python, Windows and PAPER did not trigger because their path filters did not match; this is neither failure nor pass evidence for those workflows on `efe779e0`. Vercel is informational only.  
-**Artifacts on code SHA `8f89fe25`:** [Windows portable](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007639/artifacts/15576817567), 65,850,607 bytes; [Windows installer](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/46825007639/artifacts/15578255421), 283,416,211 bytes. These are CI artifacts, not formal releases and not physical-PC acceptance.  
-**Governance:** `main.protected=false`; rulesets endpoint returned an empty list. Issue [#605](https://github.com/AndreVazao/VazaoSovereignTrader/issues/605) remains open. Do not claim branch protection.  
-**Critical blockers:** third-party connectors remain disabled because production trust provisioning, immutable verification-to-execution identity, registry/supervisor integration, provider egress and Windows OS isolation are incomplete. Learning Vault backup/restore and migration recovery are not fully demonstrated. Physical Windows 10 / approximately 3 GB RAM acceptance under issue [#560](https://github.com/AndreVazao/VazaoSovereignTrader/issues/560) remains outstanding. Linux full-product distribution, Android physical release, LAN/Tailscale discovery, reproducible out-of-sample research validation and durable organization isolation also remain incomplete.
-
 # CURRENT AUTHORITATIVE HANDOFF — 2026-12-04 06:20 UTC
 
 **Repository:** `AndreVazao/VazaoSovereignTrader` only.  
 **Verified main SHA:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2` (unchanged during this development cycle).  
-**Open PRs:** #612 (protected runtime trust state, implementation) and #611 (this documentation synchronization). Neither has been merged.  
+**Open PRs:** #612 (protected runtime trust state, implementation) and #611 (documentation synchronization). Neither has been merged.  
 **PR #612 branch:** `feat/protected-runtime-trust-state-2026-12-02`; current HEAD `738f10a212767f4f89ab39240bd3c04268a17190`.  
-**PR #611 branch:** `docs/authoritative-readiness-2026-12-02`; current documentation HEAD must be read from live PR metadata.  
-**Release state:** no formal GitHub Release established by this checkpoint. Existing mobile tag is not a release for current main.  
+**PR #611 branch:** `docs/authoritative-readiness-2026-12-02`; read its live PR metadata for the latest documentation HEAD.  
+**Release state:** no formal GitHub Release established by this checkpoint.  
 **Main integrity:** no direct main edits. Main remains `efe779e...`.
 
 ## Exact-HEAD validation — PR #612
@@ -30,13 +17,13 @@ Latest code HEAD `738f10a212767f4f89ab39240bd3c04268a17190`:
 - [PAPER — run 47280093762](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093762): **passed**.
 - [Windows EXE — run 47280093744](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093744): EXE build and smoke-test job passed; installer job was still building the previous-version installer at checkpoint time. Do not classify the full Windows workflow as passed until the installer job completes.
 
-The immediately preceding code HEAD `d26fc427fa13ae4d2c66d9afeb5a4d0ff0d3fdbe` passed all four workflows, but it predates the ancestor-path hardening in `738f10a`. Do not substitute that older evidence for the current HEAD.
+The immediately preceding code HEAD `d26fc427fa13ae4d2c66d9afeb5a4d0ff0d3fdbe` passed all four workflows, but it predates the ancestor-path hardening in `738f10a`. Do not substitute that older evidence for current-HEAD validation.
 
 ## PR #612 implementation and review
 
-The POSIX trust-state primitive now enforces canonical state, monotonic generation, append-only revocations, bounded reads/writes, exclusive locking, atomic durable replacement, and rejection of symlinks/hard links/special files. It checks every absolute directory component using `lstat`, rejects non-directory and symlink ancestors, rejects untrusted ownership and unsafe group/world-writable ancestors, and allows root-owned sticky writable directories such as `/tmp`. Relative paths and `..` traversal are rejected. Windows explicitly remains unsupported.
+The POSIX trust-state primitive enforces canonical state, monotonic generation, append-only revocations, bounded reads/writes, exclusive locking, atomic durable replacement, and rejection of symlinks, hard links and special files. It checks every absolute directory component using `lstat`, rejects non-directory and symlink ancestors, rejects untrusted ownership and unsafe group/world-writable ancestors, and allows root-owned sticky writable directories such as `/tmp`. Relative paths and `..` traversal are rejected. Windows explicitly remains unsupported.
 
-Four original CodeRabbit findings (workflow path filters, ancestor redirection, FIFO blocking, oversized encoded state) were corrected, answered and resolved in the PR. A further incremental CodeRabbit review was requested for HEAD `738f10a`; no new review findings are recorded at this checkpoint. This is not an independent human security approval.
+Four original CodeRabbit findings (workflow path filters, ancestor redirection, FIFO blocking, oversized encoded state) were corrected, answered and resolved in the PR. An incremental review was requested for HEAD `738f10a`; no new review findings are recorded at this checkpoint. This is not an independent human security approval.
 
 ## Operating invariants and blockers
 
