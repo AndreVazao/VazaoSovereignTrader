@@ -136,3 +136,82 @@ def test_mixed_type_catalogue_entries_do_not_abort_discovery(monkeypatch):
 
     assert result["candidate_count"] == 2
     assert {item["venue"] for item in result["candidates"]} == {"example", "second"}
+
+
+def test_owner_supplied_documentation_is_recorded_without_fetching():
+    result = module.inspect_official_documentation_candidates([
+        {
+            "provider_id": "newvenue",
+            "name": "New Venue",
+            "docs_url": "https://docs.newvenue.example/api/v2?token=must-not-be-kept",
+        },
+    ])
+
+    assert result["candidate_count"] == 0
+    assert result["network_requests"] == 0
+    assert result["documents_fetched"] is False
+    assert result["connectors_registered"] is False
+    assert result["execution_allowed"] is False
+    assert result["rejected_sources"] == [
+        {"index": "0", "reason": "unsafe_documentation_url"}
+    ]
+
+
+def test_owner_supplied_documentation_candidate_stays_unverified():
+    result = module.inspect_official_documentation_candidates([
+        {
+            "provider_id": "newvenue",
+            "name": "New Venue",
+            "docs_url": "https://docs.newvenue.example/api/v2",
+        },
+    ])
+
+    candidate = result["candidates"][0]
+    assert candidate["documentation_url"] == "https://docs.newvenue.example/api/v2"
+    assert candidate["source_status"] == "OWNER_SUPPLIED_UNVERIFIED"
+    assert candidate["domain_ownership_verified"] is False
+    assert candidate["documentation_reviewed"] is False
+    assert candidate["security_reviewed"] is False
+    assert candidate["owner_approved"] is False
+    assert candidate["adapter_prepared"] is False
+    assert candidate["registered"] is False
+    assert candidate["execution_allowed"] is False
+
+
+@pytest.mark.parametrize("url", [
+    "http://docs.example.com/api",
+    "https://user:pass@docs.example.com/api",
+    "https://docs.example.com/api?key=secret",
+    "https://docs.example.com/api#section",
+    "https://localhost/api",
+    "https://192.168.1.10/api",
+    "https://docs.example.com:8443/api",
+    "https://docs.example.com:invalid/api",
+])
+def test_owner_supplied_documentation_rejects_unsafe_urls(url):
+    result = module.inspect_official_documentation_candidates([
+        {"provider_id": "venue", "name": "Venue", "docs_url": url},
+    ])
+    assert result["candidate_count"] == 0
+    assert result["rejected_sources"][0]["reason"] == "unsafe_documentation_url"
+
+
+def test_owner_supplied_documentation_rejects_duplicate_and_invalid_ids():
+    result = module.inspect_official_documentation_candidates([
+        {"provider_id": "venue", "name": "Venue", "docs_url": "https://docs.example.com"},
+        {"provider_id": "VENUE", "name": "Duplicate", "docs_url": "https://docs2.example.com"},
+        {"provider_id": "../bad", "name": "Bad", "docs_url": "https://bad.example.com"},
+    ])
+
+    assert result["candidate_count"] == 1
+    assert [item["reason"] for item in result["rejected_sources"]] == [
+        "duplicate_provider_id",
+        "invalid_provider_id",
+    ]
+
+
+def test_owner_supplied_documentation_limits_fail_closed():
+    with pytest.raises(module.ProviderDiscoveryError, match="invalid_documentation_limit"):
+        module.inspect_official_documentation_candidates([], limit=True)
+    with pytest.raises(module.ProviderDiscoveryError, match="invalid_documentation_sources"):
+        module.inspect_official_documentation_candidates("https://docs.example.com")
