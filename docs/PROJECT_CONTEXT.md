@@ -1,31 +1,58 @@
-# CURRENT AUTHORITATIVE HANDOFF — 2026-11-26 12:40 UTC
+# CURRENT AUTHORITATIVE HANDOFF — 2026-12-04 07:32 UTC
 
-**Repository:** AndreVazao/VazaoSovereignTrader only.  
-**Verified main SHA:** `10e26cde4eca1d83ac22c34b5d4e32e2f55a4e15`.  
-**Latest code integration:** [PR #601](https://github.com/AndreVazao/VazaoSovereignTrader/pull/601), merged 2026-11-26 12:26:59 UTC.  
-**Other recent code integrations:** [#598](https://github.com/AndreVazao/VazaoSovereignTrader/pull/598), [#599](https://github.com/AndreVazao/VazaoSovereignTrader/pull/599), [#600](https://github.com/AndreVazao/VazaoSovereignTrader/pull/600). [PR #596](https://github.com/AndreVazao/VazaoSovereignTrader/pull/596) is also merged.  
-**Open PRs:** 0 at this checkpoint. There is no active reviewed delivery branch. Do not treat retained branch refs as active work without comparing them with current main.  
-**Branch refs:** 53 including main. The retained `feat/connector-supervisor-launch-contract-2026-11-22` branch is diverged (10 commits ahead / 23 behind main) and must not be reused without a fresh review/rebase plan.  
-**Release state:** no formal GitHub Releases. The only current tag returned is `mobile-v0.4.1` at `8a5a54b45b3a8358c136efc0615b088a305f4ef7`, not current main.  
-**Exact-main CI:** [Python run 45819746452](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746452) passed 1,720 tests, 4 skipped and 101 subtests. [Windows run 45819746055](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746055) passed both EXE and installer jobs. The installer completed silent previous-version install, in-place upgrade, engine health smoke, fail-closed uninstall simulation for a DEGRADED market-data service, successful uninstall and Learning Vault marker SHA-256 preservation.  
-**Exact-main artifacts:** [Portable Windows ZIP, artifact 15117052660](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746055/artifacts/15117052660), 65,941,537 bytes; [Windows installer ZIP, artifact 15116798800](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/45819746055/artifacts/15116798800), 283,472,523 bytes.  
-**Workflow scope:** PAPER smoke, Linux connector sandbox, Android APK and Android emulator workflows were not triggered by the latest merged changes. This is not a failure; their path filters did not match. Their older successful runs are not exact-main evidence. Vercel is informational, not a code test. No Snyk check was found on the exact current-main check set; Snyk passed on PR #601's exact head.  
-**Global decision:** VST is not complete and is not physically validated on the target PC. The Windows package has strong exact-main CI evidence, but target-PC acceptance, production connector sandbox integration, Learning Vault backup/restore/isolation, reproducible OOS research evidence, Linux product packaging and Android release validation remain outstanding.
+**Repository:** `AndreVazao/VazaoSovereignTrader` only.  
+**Verified main SHA:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2` (unchanged during this development cycle).  
+**Open PRs:** #612 (protected runtime trust state, implementation) and #611 (documentation synchronization). Neither has been merged.  
+**PR #612 branch:** `feat/protected-runtime-trust-state-2026-12-02`; current HEAD `c8099b5b2750cf97e2323cf18762aa0e7e3f68a0`.  
+**PR #611 branch:** `docs/authoritative-readiness-2026-12-02`; read its live PR metadata for the latest documentation HEAD.  
+**Release state:** no formal GitHub Release established by this checkpoint.  
+**Main integrity:** no direct main edits. Main remains `efe779e...`.
+
+## Exact-HEAD validation — PR #612
+
+Latest code HEAD `c8099b5b2750cf97e2323cf18762aa0e7e3f68a0`:
+
+- [Python — run 47280093678](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093678): **1,819 passed, 5 skipped, 101 subtests passed**.
+- [Connector sandbox Linux — run 47280093665](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093665): **145 passed**.
+- [PAPER — run 47280093762](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093762): **passed**.
+- [Windows EXE — run 47280093744](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093744): EXE build and smoke-test job passed; installer job was still building the previous-version installer at checkpoint time. Do not classify the full Windows workflow as passed until the installer job completes.
+
+The preceding code HEAD `738f10a212767f4f89ab39240bd3c04268a17190` passed all four workflows, but it predates the filesystem-root ancestor and lock-name alias fixes in `c8099b5`. Do not substitute that older evidence for current-HEAD validation.
+
+## PR #612 implementation and review
+
+The POSIX trust-state primitive enforces canonical state, monotonic generation, append-only revocations, bounded reads/writes, exclusive locking, atomic durable replacement, and rejection of symlinks, hard links and special files. It checks every absolute directory component including `/` using `lstat`, rejects non-directory and symlink ancestors, rejects untrusted ownership and unsafe group/world-writable ancestors, and allows root-owned sticky writable directories such as `/tmp`. Relative paths and `..` traversal are rejected. State filenames ending in `.lock` are rejected to prevent state/lock inode aliasing across store instances. Windows explicitly remains unsupported.
+
+Four original CodeRabbit findings (workflow path filters, ancestor redirection, FIFO blocking, oversized encoded state) were corrected and resolved. The latest incremental review found that `/` itself was not checked and that state filenames could alias another store's lock file. Both were fixed on HEAD `c8099b5` with regression tests and review replies; reviewer resolution is pending. This is not an independent human security approval.
+
+## Operating invariants and blockers
+
+- PAPER-only. No LIVE activation, real orders, transfers or withdrawals.
+- Public market-data collection only; no private exchange credentials in this milestone.
+- Third-party connectors remain disabled. The POSIX trust-state primitive is not yet integrated with production ConnectorRegistry or supervisor launch.
+- No production trust-root provisioning/rotation, hardware-backed anti-rollback counter, immutable verification-to-execution identity, provider-specific OS-enforced egress, or independent Windows filesystem/network isolation.
+- The POSIX store is not a hardware/TPM anti-rollback counter. A privileged/root attacker can roll back local disk state.
+- Learning Vault backup/restore primitives and tests exist, but full migration, crash-recovery, backup-rotation and tenant-isolation drills remain incomplete.
+- Physical Windows 10 low-resource acceptance, Android device acceptance, LAN/Tailscale discovery/pairing, and reproducible chronological out-of-sample research validation remain outstanding.
+- `main` is not protected and no effective ruleset is confirmed. Do not change governance settings without explicit authorization.
+- GitHub Actions do not prove physical PC acceptance. Vercel is informational and is not a code test.
+- Do not edit `main` directly. Use reviewable branches and PRs. Keep connectors disabled until every platform-specific security gate is implemented and independently validated.
+- Office Kit and DGM-MAT are separate projects and outside this repository's scope.
 
 ## Current readiness audit
 
-The full matrix, exact-SHA evidence, workflow applicability, artifact references, open issue #560, governance status, residual risks and next gates are maintained in [PRODUCT_READINESS_2026-11-26.md](PRODUCT_READINESS_2026-11-26.md).
+See [PRODUCT_READINESS_2026-12-02.md](PRODUCT_READINESS_2026-12-02.md) for the dated readiness matrix, exact-SHA evidence, open blockers and acceptance gates. This file is the current handoff; sections below are historical records and must not be used as live repository state.
 
 ## Current operating invariants
 
-- PAPER-only; no LIVE activation, orders, transfers, withdrawals or financial operations.
-- Initial public market-data collection requires no exchange credentials.
-- Do not configure private exchange credentials or link accounts during the current first-install milestone.
-- Keep third-party connectors disabled until production OS isolation is integrated and independently validated on each supported platform.
-- A green Vercel preview is not a code test. Do not claim an untriggered path-filtered workflow passed on the current SHA.
-- Do not claim physical Windows/Linux/Android validation from GitHub Actions.
-- Main currently reports protected=false and the repository rulesets endpoint returned an empty list. No settings were changed in this audit; repository-owner review is required to enforce branch checks/reviews.
-- Keep one active implementation PR at a time, branch from a freshly verified main SHA, never edit main directly, and merge only after applicable exact-HEAD checks and security gates pass.
+- PAPER-only. No LIVE activation, real orders, transfers, withdrawals or financial operations.
+- Public market-data collection first; no private exchange credentials in this milestone.
+- Keep third-party connectors disabled until OS isolation and trust controls are integrated and independently validated on each supported platform.
+- Never infer a pass from a workflow that did not trigger because of path filters.
+- GitHub Actions do not prove physical Windows, Linux or Android acceptance.
+- A green Vercel preview is not a code test.
+- Do not edit `main` directly. Use a branch and PR; merge only after applicable exact-HEAD checks and security gates pass.
+- Keep the Office Kit and other separate backends outside this repository's scope.
 
 
 ---
@@ -1895,3 +1922,16 @@ Review points before merge:
 - Latest branch HEAD at this documentation update is tracked by PR #578. The last fully validated SHA remains `2a1875cf99798ca147bc3e4218e7b14f24524c63`; newer code has no confirmed exact-HEAD CI result yet.
 - The manifest-backed builder is not integrated into `IsolatedConnectorAdapter`, worker supervision, `ConnectorRegistry` or installer. The legacy builder path still mounts broad host roots. Python runtime closure, TOCTOU-resistant immutable packaging, Windows filesystem/network isolation and provider-specific egress remain unresolved.
 - Do not enable third-party connectors or claim production isolation. Keep Linux network deny-all and VST PAPER-only. No exchange credentials, private accounts, LIVE mode or financial actions.
+
+
+## Provider discovery and adapter policy — 2026-12-04
+
+The product is not restricted to Binance, Coinbase, OKX or BingX. Provider discovery is open-ended across exchanges, brokers, market-data providers, wallets and other owner-selected services. Discovery is advisory metadata only: it never installs, registers, authenticates or executes a provider.
+
+The existing built-in public CCXT adapter accepts any venue present in the installed CCXT catalogue, subject to the adapter's public-only contract. Its current normalized outputs are ticker fields (timestamp, last, bid, ask, high, low, base/quote volume), OHLCV candles, and order-book timestamp/bids/asks. It does not currently expose public trades, funding, open interest, liquidation feeds, options metadata or private account data. Venue presence in CCXT is not equivalent to security review or production approval.
+
+See PROVIDER_DISCOVERY_AND_ADAPTER_LIFECYCLE.md for the mandatory discover → inspect → map capabilities → prepare adapter → verify provenance → isolated tests → security evidence → explicit owner approval → narrowly scoped activation → monitoring/revocation lifecycle. No discovered provider receives VST strategy, Learning Vault, risk-engine, credential-store or execution-authority access.
+
+## Final CI update — PR #612 HEAD c8099b5
+
+The Windows EXE and installer workflow run https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593576 has now completed successfully: both jobs passed. Installer smoke completed previous-version install, upgrade, launch, health, uninstall and Learning Vault preservation. Exact-head Python (1,821 passed, 5 skipped, 101 subtests), Linux sandbox (147 passed) and PAPER workflows also passed. Hosted CI does not replace physical target-PC acceptance. PR #612 remains Draft pending independent human security approval and production integration gates.
