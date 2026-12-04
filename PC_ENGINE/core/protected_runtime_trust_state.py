@@ -67,6 +67,11 @@ class PosixProtectedTrustStateStore:
         self.path = Path(path)
         if not self.path.is_absolute() or ".." in self.path.parts:
             _fail("protected_trust_state_path_invalid")
+        # A state file named "*.lock" can alias another store's lock file
+        # (for example state="trust" and state="trust.lock"). flock locks
+        # inodes, so atomic replacement can split the exclusion boundary.
+        if self.path.name.endswith(".lock"):
+            _fail("protected_trust_state_lock_name_reserved")
         self.directory = self.path.parent
         self.expected_uid = expected_uid
         self.lock_path = self.directory / (self.path.name + ".lock")
@@ -76,8 +81,11 @@ class PosixProtectedTrustStateStore:
         # symlinks. A safe final directory is insufficient if an untrusted
         # account can replace one of its ancestors and redirect future opens.
         current = Path(self.directory.anchor)
-        for component in self.directory.parts[1:]:
-            current = current / component
+        # Validate the filesystem root itself before walking descendants. The
+        # root component is part of the trust boundary just like every parent.
+        for component in (None, *self.directory.parts[1:]):
+            if component is not None:
+                current = current / component
             try:
                 info = os.lstat(current)
             except OSError as exc:
