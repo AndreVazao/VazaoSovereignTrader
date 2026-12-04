@@ -221,3 +221,29 @@ def test_public_connector_factory_default_rate_limit_is_enforced(adapter):
     assert sum(result.ok for result in results) == 12
     assert sum(result.error == "rate_limited" for result in results) == 1
     assert len(adapter._client.calls) == 12
+
+
+@pytest.mark.parametrize("operation,method", [
+    ("ticker", "fetchTicker"),
+    ("ohlcv", "fetchOHLCV"),
+    ("order_book", "fetchOrderBook"),
+    ("trades", "fetchTrades"),
+])
+def test_public_adapter_rejects_every_explicitly_unsupported_endpoint(adapter, operation, method):
+    adapter._client.has = {method: False}
+    with pytest.raises(module.PublicExchangeAdapterError, match="operation_unsupported_by_venue"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": operation, "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
+
+
+def test_public_adapter_rejects_malformed_trade_payload(adapter):
+    adapter._client.fetch_trades = lambda symbol, limit: None
+    with pytest.raises(module.PublicExchangeAdapterError, match="invalid_provider_response"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": "trades", "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
