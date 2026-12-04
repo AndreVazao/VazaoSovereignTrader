@@ -112,3 +112,21 @@ Issue [#605](https://github.com/AndreVazao/VazaoSovereignTrader/issues/605) rema
 ## Operating boundary
 
 PAPER-only; public/read-only data. No private exchange credentials, real orders, LIVE mode, withdrawals or third-party connector activation. No direct main edits. Use isolated branches and reviewable PRs. Exact-head applicable CI is required; path-filtered workflows that did not run are recorded as not triggered, never as passed.
+
+
+## Provider discovery and adapter lifecycle — 2026-12-04
+
+The VST product scope is provider-neutral and open-ended; the four commonly named exchanges are examples, not a closed list. The installed CCXT catalogue can supply candidate exchange IDs, and the existing public adapter can build credential-free public ticker, OHLCV and order-book connectors for supported venues. Candidate discovery is not approval and does not imply every exchange's API has been reviewed.
+
+Current adapter data coverage is limited to:
+- Ticker: source timestamp, last, bid, ask, high, low, base volume and quote volume.
+- OHLCV: bounded candles with timestamp, open, high, low, close and volume.
+- Order book: source timestamp, bounded bids and asks.
+
+Not currently exposed by this adapter: public trades, funding rates, open interest, liquidations, options/derivatives metadata and private account information. These require explicit capability mapping, endpoint/schema review and new tests before exposure.
+
+The new provider discovery and adapter lifecycle contract defines metadata-only discovery, API inspection, capability mapping, adapter preparation, supply-chain verification, isolated adversarial tests, signed security evidence, explicit owner approval, scoped activation and revocation. No connector may access VST strategy, Learning Vault, risk engine, credentials or execution authority.
+
+## Windows workflow final status
+
+The earlier checkpoint's pending status is superseded. On exact PR #612 HEAD c8099b5b2750cf97e2323cf18762aa0e7e3f68a0, Windows run https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593576 completed with both build-exe and build-installer successful. The installer completed previous-version install, upgrade, launch, health, uninstall and Learning Vault preservation. Exact-head Python, Linux sandbox and PAPER runs are also green as recorded above. This remains hosted CI, not physical PC acceptance.
