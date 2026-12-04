@@ -245,3 +245,41 @@ def test_rejects_relative_or_parent_traversal_paths(tmp_path):
         PosixProtectedTrustStateStore("relative/trust-state.json")
     with pytest.raises(ProtectedTrustStateError, match="path_invalid"):
         PosixProtectedTrustStateStore(tmp_path / ".." / "trust-state.json")
+
+
+def test_rejects_unsafe_filesystem_root_ancestor(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    directory = tmp_path / "admin-state"
+    directory.mkdir(mode=0o700)
+    os.chmod(directory, 0o700)
+    candidate = PosixProtectedTrustStateStore(
+        directory / "trust-state.json", expected_uid=os.getuid()
+    )
+    original_lstat = trust_state.os.lstat
+
+    def fake_lstat(path, *args, **kwargs):
+        if os.fspath(path) == os.path.sep:
+            return SimpleNamespace(
+                st_mode=stat.S_IFDIR | 0o777,
+                st_uid=os.getuid(),
+            )
+        return original_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(trust_state.os, "lstat", fake_lstat)
+    with pytest.raises(
+        ProtectedTrustStateError,
+        match="directory_ancestor_permissions_invalid",
+    ):
+        candidate.initialize()
+
+
+def test_rejects_state_filename_reserved_for_lock_namespace(tmp_path):
+    with pytest.raises(
+        ProtectedTrustStateError,
+        match="lock_name_reserved",
+    ):
+        PosixProtectedTrustStateStore(
+            tmp_path / "trust-state.json.lock",
+            expected_uid=os.getuid(),
+        )
