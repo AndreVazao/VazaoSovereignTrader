@@ -26,6 +26,13 @@ class FakeExchange:
         self.calls.append(("order_book", symbol, limit))
         return {"timestamp": 1000, "bids": [[9.9, 2]], "asks": [[10.1, 3]]}
 
+    def fetch_trades(self, symbol, limit):
+        self.calls.append(("trades", symbol, limit))
+        return [
+            {"id": "trade-1", "timestamp": 1000, "side": "buy", "price": 10, "amount": 2, "cost": 20},
+            {"id": "bad", "timestamp": 1001, "side": "unknown", "price": float("nan"), "amount": 1, "cost": None},
+        ][:limit]
+
 
 @pytest.fixture
 def adapter(monkeypatch):
@@ -46,6 +53,44 @@ def test_public_adapter_normalizes_ticker_without_credentials(adapter):
     assert adapter._client.config.keys() == {"enableRateLimit", "timeout", "options"}
     assert adapter._client.calls == [("ticker", "BTC/USDT")]
     assert adapter._client.timeout == 3000
+
+
+def test_public_adapter_normalizes_bounded_public_trades(adapter):
+    result = adapter.read(
+        "public_market_data.read",
+        {"operation": "trades", "symbol": "BTC/USDT", "limit": 10},
+        timeout_seconds=4,
+    )
+    assert result["operation"] == "trades"
+    assert result["trades"] == [{
+        "id": "trade-1",
+        "timestamp": 1000.0,
+        "side": "buy",
+        "price": 10.0,
+        "amount": 2.0,
+        "cost": 20.0,
+    }]
+    assert adapter._client.calls[-1] == ("trades", "BTC/USDT", 10)
+
+
+def test_public_adapter_rejects_unsupported_trade_endpoint(adapter):
+    adapter._client.has = {"fetchTrades": False}
+    with pytest.raises(module.PublicExchangeAdapterError, match="operation_unsupported_by_venue"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": "trades", "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
+
+
+@pytest.mark.parametrize("limit", [0, -1, 501, True])
+def test_public_trade_limit_is_bounded(adapter, limit):
+    with pytest.raises(module.PublicExchangeAdapterError, match="invalid_limit"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": "trades", "symbol": "BTC/USDT", "limit": limit},
+            timeout_seconds=4,
+        )
 
 
 def test_public_adapter_bounds_ohlcv_and_normalizes_rows(adapter):
