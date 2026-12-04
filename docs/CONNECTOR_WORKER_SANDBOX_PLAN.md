@@ -1,3 +1,17 @@
+# Current security checkpoint — 2026-12-04
+
+Current implementation PR: [#612](https://github.com/AndreVazao/VazaoSovereignTrader/pull/612), HEAD `738f10a212767f4f89ab39240bd3c04268a17190`.
+
+The POSIX protected trust-state primitive now validates the complete absolute directory path before touching state: every component is inspected with `lstat`; symlink and non-directory components are rejected; ancestors must be administrator-owned (or root-owned) and must not be group/world writable unless they are root-owned sticky directories. Relative paths and `..` traversal are rejected. The final state directory remains exactly mode `0700`; state and lock files remain exactly mode `0600`, regular, single-link and non-symlink.
+
+State reads are bounded and non-blocking for special-file rejection. Encoded updates above 64 KiB fail before temporary-file creation. Generation must increase strictly and revocations cannot be removed through the normal update API. Atomic replacement and fsync behavior remain fail-closed.
+
+Exact-HEAD CI on `738f10a`: Python 1,819 passed / 5 skipped / 101 subtests; Linux Bubblewrap 145 passed; PAPER passed; Windows EXE build/smoke passed while the installer job was still in progress at the checkpoint. These are hosted CI results only.
+
+**This primitive is not production connector activation.** It is not a hardware/TPM anti-rollback counter; a privileged/root attacker can roll back local disk state. Windows trust-state protection is unsupported. Production trust-root provisioning and rotation, immutable verification-to-execution identity, ConnectorRegistry/supervisor integration, provider egress enforcement and Windows filesystem/network isolation remain mandatory gates. Third-party connectors must remain disabled.
+
+---
+
 **Current status (2026-12-02 12:56 UTC):** `main` is `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2`. The latest code-bearing main commit is `8f89fe256bbb84f4d08bd94ec22534b390db8a36` (PR #608). PRs #607 (sandbox groundwork), #608 (Learning Vault integrity) and #609 (documentation) are integrated; there are currently no open PRs. Exact code-SHA evidence: Python run 46825007573 (1,796 passed, 5 skipped, 101 subtests), PAPER run 46825007612 (82 passed), Windows EXE and installer run 46825007639 passed. Installer smoke included previous-version installation, in-place upgrade, engine health, supervisor lifecycle and degraded recovery, fail-closed uninstall, successful uninstall and Vault SHA-256 preservation. On current documentation-only main SHA, Linux sandbox run 46885375896 passed 122 tests; Python, PAPER and Windows were not triggered by their path filters. The unassociated branch `docs/refresh-sandbox-readiness-2026-12-02` is 4 ahead / 1 behind and must not be reused without reconciliation.
 
 The production supervisor/ConnectorRegistry still does not launch third-party workers through the manifest-backed Bubblewrap path. The Ed25519 runtime-inventory and trust-bundle modules are prototypes, not a production trust store, signer, installer integration or launch gate. There is no protected root provisioning, monotonic anti-rollback persistence, immutable verification-to-execution identity, provider-specific egress or Windows filesystem/network isolation. Keep third-party connector execution disabled. Target-PC Windows 10 / approximately 3 GB RAM acceptance remains open under issue #560; the Linux sandbox CI is not physical product acceptance.
