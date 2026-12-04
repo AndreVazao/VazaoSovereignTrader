@@ -210,3 +210,38 @@ def test_fifo_state_path_is_rejected_without_blocking(store):
     os.mkfifo(store.path, 0o600)
     with pytest.raises(ProtectedTrustStateError, match="file_metadata_invalid"):
         store.load()
+
+
+def test_rejects_symlinked_directory_ancestor(tmp_path):
+    real_directory = tmp_path / "real-admin"
+    real_directory.mkdir(mode=0o700)
+    os.chmod(real_directory, 0o700)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(real_directory, target_is_directory=True)
+    candidate = PosixProtectedTrustStateStore(
+        redirected / "trust-state.json", expected_uid=os.getuid()
+    )
+    with pytest.raises(
+        ProtectedTrustStateError, match="directory_ancestor_type_invalid"
+    ):
+        candidate.initialize()
+
+
+def test_rejects_group_or_world_writable_directory_ancestor(tmp_path):
+    unsafe = tmp_path / "unsafe-ancestor"
+    unsafe.mkdir(mode=0o777)
+    os.chmod(unsafe, 0o777)
+    candidate = PosixProtectedTrustStateStore(
+        unsafe / "admin-state" / "trust-state.json", expected_uid=os.getuid()
+    )
+    with pytest.raises(
+        ProtectedTrustStateError, match="directory_ancestor_permissions_invalid"
+    ):
+        candidate.initialize()
+
+
+def test_rejects_relative_or_parent_traversal_paths(tmp_path):
+    with pytest.raises(ProtectedTrustStateError, match="path_invalid"):
+        PosixProtectedTrustStateStore("relative/trust-state.json")
+    with pytest.raises(ProtectedTrustStateError, match="path_invalid"):
+        PosixProtectedTrustStateStore(tmp_path / ".." / "trust-state.json")
