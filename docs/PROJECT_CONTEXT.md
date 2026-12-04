@@ -11,6 +11,47 @@
 **Governance:** `main.protected=false`; rulesets endpoint returned an empty list. Issue [#605](https://github.com/AndreVazao/VazaoSovereignTrader/issues/605) remains open. Do not claim branch protection.  
 **Critical blockers:** third-party connectors remain disabled because production trust provisioning, immutable verification-to-execution identity, registry/supervisor integration, provider egress and Windows OS isolation are incomplete. Learning Vault backup/restore and migration recovery are not fully demonstrated. Physical Windows 10 / approximately 3 GB RAM acceptance under issue [#560](https://github.com/AndreVazao/VazaoSovereignTrader/issues/560) remains outstanding. Linux full-product distribution, Android physical release, LAN/Tailscale discovery, reproducible out-of-sample research validation and durable organization isolation also remain incomplete.
 
+# CURRENT AUTHORITATIVE HANDOFF — 2026-12-04 06:20 UTC
+
+**Repository:** `AndreVazao/VazaoSovereignTrader` only.  
+**Verified main SHA:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2` (unchanged during this development cycle).  
+**Open PRs:** #612 (protected runtime trust state, implementation) and #611 (this documentation synchronization). Neither has been merged.  
+**PR #612 branch:** `feat/protected-runtime-trust-state-2026-12-02`; current HEAD `738f10a212767f4f89ab39240bd3c04268a17190`.  
+**PR #611 branch:** `docs/authoritative-readiness-2026-12-02`; current documentation HEAD must be read from live PR metadata.  
+**Release state:** no formal GitHub Release established by this checkpoint. Existing mobile tag is not a release for current main.  
+**Main integrity:** no direct main edits. Main remains `efe779e...`.
+
+## Exact-HEAD validation — PR #612
+
+Latest code HEAD `738f10a212767f4f89ab39240bd3c04268a17190`:
+
+- [Python — run 47280093678](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093678): **1,819 passed, 5 skipped, 101 subtests passed**.
+- [Connector sandbox Linux — run 47280093665](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093665): **145 passed**.
+- [PAPER — run 47280093762](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093762): **passed**.
+- [Windows EXE — run 47280093744](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093744): EXE build and smoke-test job passed; installer job was still building the previous-version installer at checkpoint time. Do not classify the full Windows workflow as passed until the installer job completes.
+
+The immediately preceding code HEAD `d26fc427fa13ae4d2c66d9afeb5a4d0ff0d3fdbe` passed all four workflows, but it predates the ancestor-path hardening in `738f10a`. Do not substitute that older evidence for the current HEAD.
+
+## PR #612 implementation and review
+
+The POSIX trust-state primitive now enforces canonical state, monotonic generation, append-only revocations, bounded reads/writes, exclusive locking, atomic durable replacement, and rejection of symlinks/hard links/special files. It checks every absolute directory component using `lstat`, rejects non-directory and symlink ancestors, rejects untrusted ownership and unsafe group/world-writable ancestors, and allows root-owned sticky writable directories such as `/tmp`. Relative paths and `..` traversal are rejected. Windows explicitly remains unsupported.
+
+Four original CodeRabbit findings (workflow path filters, ancestor redirection, FIFO blocking, oversized encoded state) were corrected, answered and resolved in the PR. A further incremental CodeRabbit review was requested for HEAD `738f10a`; no new review findings are recorded at this checkpoint. This is not an independent human security approval.
+
+## Operating invariants and blockers
+
+- PAPER-only. No LIVE activation, real orders, transfers or withdrawals.
+- Public market-data collection only; no private exchange credentials in this milestone.
+- Third-party connectors remain disabled. The POSIX trust-state primitive is not yet integrated with production ConnectorRegistry or supervisor launch.
+- No production trust-root provisioning/rotation, hardware-backed anti-rollback counter, immutable verification-to-execution identity, provider-specific OS-enforced egress, or independent Windows filesystem/network isolation.
+- The POSIX store is not a hardware/TPM anti-rollback counter. A privileged/root attacker can roll back local disk state.
+- Learning Vault backup/restore primitives and tests exist, but full migration, crash-recovery, backup-rotation and tenant-isolation drills remain incomplete.
+- Physical Windows 10 low-resource acceptance, Android device acceptance, LAN/Tailscale discovery/pairing, and reproducible chronological out-of-sample research validation remain outstanding.
+- `main` is not protected and no effective ruleset is confirmed. Do not change governance settings without explicit authorization.
+- GitHub Actions do not prove physical PC acceptance. Vercel is informational and is not a code test.
+- Do not edit `main` directly. Use reviewable branches and PRs. Keep connectors disabled until every platform-specific security gate is implemented and independently validated.
+- Office Kit and DGM-MAT are separate projects and outside this repository's scope.
+
 ## Current readiness audit
 
 See [PRODUCT_READINESS_2026-12-02.md](PRODUCT_READINESS_2026-12-02.md) for the dated readiness matrix, exact-SHA evidence, open blockers and acceptance gates. This file is the current handoff; sections below are historical records and must not be used as live repository state.
