@@ -179,5 +179,12 @@ def discover_ccxt_providers(*, limit: int = _MAX_VENUES) -> dict[str, Any]:
         "provider_code_executed": False,
         "execution_allowed": False,
         "approval_required": True,
-        "truncated": len(candidates) >= limit or len(seen) < len(venue_names),
+        "truncated": (
+            len(candidates) >= limit
+            and any(
+                _VENUE_ID.fullmatch(item.strip().lower())
+                and item.strip().lower() not in seen
+                for item in venue_names
+            )
+        ),
     }
