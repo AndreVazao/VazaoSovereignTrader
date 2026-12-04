@@ -220,10 +220,13 @@ def inspect_official_documentation_candidates(
         provider_id = item.get("provider_id")
         name = item.get("name")
         docs_url = item.get("docs_url")
-        if not isinstance(provider_id, str) or not _DOC_PROVIDER_ID.fullmatch(provider_id):
+        if not isinstance(provider_id, str):
             rejected.append({"index": str(index), "reason": "invalid_provider_id"})
             continue
-        normalized_id = provider_id.lower()
+        normalized_id = provider_id.strip().lower()
+        if not _DOC_PROVIDER_ID.fullmatch(normalized_id):
+            rejected.append({"index": str(index), "reason": "invalid_provider_id"})
+            continue
         if normalized_id in seen:
             rejected.append({"index": str(index), "reason": "duplicate_provider_id"})
             continue
