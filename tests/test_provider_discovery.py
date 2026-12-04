@@ -54,7 +54,9 @@ def test_discovery_is_metadata_only_and_does_not_register(monkeypatch):
     assert result["network_requests"] == 0
     assert result["authentication_attempted"] is False
     assert result["connectors_registered"] is False
-    assert result["provider_code_executed"] is False
+    assert result["provider_api_methods_called"] is False
+    assert result["local_ccxt_metadata_code_invoked"] is True
+    assert result["third_party_plugin_code_executed"] is False
     assert result["execution_allowed"] is False
     assert all(item["owner_approved"] is False for item in result["candidates"])
     assert len(FakeExchange.constructed) == 2
