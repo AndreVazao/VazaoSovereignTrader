@@ -16,7 +16,7 @@ from PC_ENGINE.core.platform_connectors import (
 
 _SYMBOL = re.compile(r"^[A-Z0-9]{2,20}/[A-Z0-9]{2,20}$")
 _TIMEFRAME = re.compile(r"^(1m|3m|5m|15m|30m|1h|2h|4h|6h|12h|1d|3d|1w)$")
-_ALLOWED_OPERATIONS = frozenset({"ticker", "ohlcv", "order_book"})
+_ALLOWED_OPERATIONS = frozenset({"ticker", "ohlcv", "order_book", "trades"})
 
 
 class PublicExchangeAdapterError(ValueError):
@@ -115,6 +115,38 @@ class CcxtPublicMarketDataAdapter:
                     "low": self._number(raw.get("low")),
                     "base_volume": self._number(raw.get("baseVolume")),
                     "quote_volume": self._number(raw.get("quoteVolume")),
+                }
+            if operation == "trades":
+                limit = request.get("limit", 100)
+                if type(limit) is not int or not 1 <= limit <= 500:
+                    raise PublicExchangeAdapterError("invalid_limit")
+                has_map = getattr(self._client, "has", {})
+                if isinstance(has_map, Mapping) and has_map.get("fetchTrades") is False:
+                    raise PublicExchangeAdapterError("operation_unsupported_by_venue")
+                trades = self._client.fetch_trades(symbol, limit=limit)
+                normalized_trades = []
+                for trade in trades[:limit]:
+                    if not isinstance(trade, Mapping):
+                        continue
+                    price = self._number(trade.get("price"))
+                    amount = self._number(trade.get("amount"))
+                    timestamp = self._number(trade.get("timestamp"))
+                    if price is None or amount is None or price <= 0 or amount < 0:
+                        continue
+                    side = trade.get("side")
+                    normalized_trades.append({
+                        "id": str(trade.get("id"))[:128] if trade.get("id") is not None else None,
+                        "timestamp": timestamp,
+                        "side": side if side in ("buy", "sell") else None,
+                        "price": price,
+                        "amount": amount,
+                        "cost": self._number(trade.get("cost")),
+                    })
+                return {
+                    "venue": self.venue,
+                    "symbol": symbol,
+                    "operation": "trades",
+                    "trades": normalized_trades,
                 }
             if operation == "ohlcv":
                 timeframe = request.get("timeframe", "1h")
