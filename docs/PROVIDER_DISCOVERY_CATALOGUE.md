@@ -25,7 +25,7 @@ This is discovery of the locally installed CCXT catalogue, not internet-wide cra
 
 ## Next stages
 
-Official API documentation analysis, normalized capability mapping, adapter generation, dependency/provenance verification, isolated adversarial tests, signed security evidence, explicit owner approval and revocable activation remain separate gates. The existing public CCXT adapter still exposes only bounded ticker, OHLCV and order-book reads. This discovery change does not broaden that adapter or change PAPER mode.
+Official API documentation analysis, normalized capability mapping, adapter generation, dependency/provenance verification, isolated adversarial tests, signed security evidence, explicit owner approval and revocable activation remain separate gates. The existing public CCXT adapter exposes bounded ticker, OHLCV, order-book and trades reads. This discovery change does not broaden that adapter or change PAPER mode.
 
 ## Adapter expansion in this branch
 
