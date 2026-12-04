@@ -1,25 +1,25 @@
 # VST Product Readiness — 2026-12-04 checkpoint
 
 **Verified main:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2`  
-**Active implementation PR:** #612, HEAD `738f10a212767f4f89ab39240bd3c04268a17190`  
+**Active implementation PR:** #612, HEAD `c8099b5b2750cf97e2323cf18762aa0e7e3f68a0`  
 **Decision:** NOT COMPLETE. Continue PAPER/public-read-only engineering; no production third-party connectors and no physical-install acceptance claim.
 
 ## Exact-HEAD evidence
 
 | Workflow | Run | Result |
 |---|---:|---|
-| Python | [47280093678](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093678) | 1,819 passed, 5 skipped, 101 subtests passed |
-| Connector sandbox Linux | [47280093665](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093665) | 145 passed |
-| Trading engine PAPER | [47280093762](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093762) | Passed |
-| Windows EXE + installer | [47280093744](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093744) | EXE build/smoke passed; installer job still in progress at checkpoint |
+| Python | [47289593410](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593410) | 1,821 passed, 5 skipped, 101 subtests passed |
+| Connector sandbox Linux | [47289593424](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593424) | 147 passed |
+| Trading engine PAPER | [47289593413](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593413) | Passed |
+| Windows EXE + installer | [47289593576](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47289593576) | EXE job passed; installer job still building the previous-version installer at checkpoint |
 
-The Windows workflow is not fully green until both EXE and installer jobs complete. The preceding code HEAD `d26fc427...` passed all four workflows, but it does not include the current ancestor-path hardening and must not be used as evidence for HEAD `738f10a`.
+The Windows workflow is not fully green until both EXE and installer jobs complete. The preceding code HEAD `738f10a` passed all four workflows, but it does not include the filesystem-root ancestor and lock-name alias fixes and must not be used as evidence for HEAD `c8099b5`.
 
 ## Current implementation state
 
-- POSIX trust-state storage now enforces the full directory path boundary, including ancestor symlink/type/ownership/write-permission checks, in addition to strict file metadata, bounded canonical state, monotonic generation, append-only revocations, locking and atomic durable writes.
+- POSIX trust-state storage now enforces the full directory path boundary, including `/`, with ancestor symlink/type/ownership/write-permission checks. State filenames ending in `.lock` are rejected to prevent state/lock inode aliasing. Strict file metadata, bounded canonical state, monotonic generation, append-only revocations, locking and atomic durable writes remain enforced.
 - FIFO reads are non-blocking. Oversized encoded state is rejected before temporary-file creation.
-- Four original CodeRabbit findings have been corrected and their inline threads resolved. An incremental review was requested for HEAD `738f10a`; no new review findings are recorded yet. No independent human security approval exists.
+- Four original CodeRabbit findings have been corrected and their inline threads resolved. The latest review found the missing `/` check and state/lock alias possibility; both are fixed with regression tests on HEAD `c8099b5`, and replies are posted. Reviewer resolution is pending. No independent human security approval exists.
 - Windows trust-state backend remains unsupported. DPAPI alone is not anti-rollback.
 - Production root provisioning/rotation, hardware-backed anti-rollback, immutable verified-to-executed runtime identity, supervisor/ConnectorRegistry integration, provider egress controls and independent Windows connector isolation remain blockers.
 - Learning Vault has explicit backup/verify/restore primitives and tests. Full migration, crash-recovery, backup rotation/cadence and tenant-isolation drills remain incomplete.
