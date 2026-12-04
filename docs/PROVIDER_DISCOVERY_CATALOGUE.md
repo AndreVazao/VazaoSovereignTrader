@@ -10,6 +10,8 @@ Discovery instantiates each already-installed CCXT exchange class and calls its 
 
 The output explicitly marks every candidate as `DISCOVERED_UNREVIEWED`, with `security_reviewed=false`, `owner_approved=false`, `registered=false` and `execution_allowed=false`. Emulated methods are distinguished from native support. Unknown methods are ignored rather than inferred.
 
+A second metadata-only intake accepts owner-supplied documentation references for providers outside CCXT. It validates HTTPS URL syntax, rejects credentials, query strings, fragments, nonstandard ports and local/non-global addresses, and stores only the sanitized documentation origin/path. It does not fetch the page or establish that the domain belongs to the named provider. Such records remain `OWNER_SUPPLIED_UNVERIFIED`; domain ownership, official status, API semantics and security still require independent review.
+
 This is discovery of the locally installed CCXT catalogue, not internet-wide crawling. Additional official provider directories and user-supplied documentation sources can be added as separate metadata-only discovery sources after their provenance and parsing rules are reviewed.
 
 ## Security boundary
