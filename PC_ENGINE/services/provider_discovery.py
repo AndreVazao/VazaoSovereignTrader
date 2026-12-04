@@ -190,3 +190,104 @@ def discover_ccxt_providers(*, limit: int = _MAX_VENUES) -> dict[str, Any]:
             )
         ),
     }
+
+
+_DOC_PROVIDER_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{1,95}$")
+
+
+def inspect_official_documentation_candidates(
+    sources: object,
+    *,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Validate owner-supplied documentation references without fetching them.
+
+    A syntactically valid HTTPS URL is not proof of provider ownership or official
+    status. Every result remains unverified and cannot create or activate an adapter.
+    """
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ProviderDiscoveryError("invalid_documentation_limit")
+    if not isinstance(sources, (list, tuple)):
+        raise ProviderDiscoveryError("invalid_documentation_sources")
+    candidates: list[dict[str, Any]] = []
+    rejected: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    for index, item in enumerate(sources[:limit]):
+        if not isinstance(item, dict):
+            rejected.append({"index": str(index), "reason": "invalid_source_record"})
+            continue
+        provider_id = item.get("provider_id")
+        name = item.get("name")
+        docs_url = item.get("docs_url")
+        if not isinstance(provider_id, str) or not _DOC_PROVIDER_ID.fullmatch(provider_id):
+            rejected.append({"index": str(index), "reason": "invalid_provider_id"})
+            continue
+        normalized_id = provider_id.lower()
+        if normalized_id in seen:
+            rejected.append({"index": str(index), "reason": "duplicate_provider_id"})
+            continue
+        if not isinstance(name, str) or not name.strip() or len(name) > 120:
+            rejected.append({"index": str(index), "reason": "invalid_provider_name"})
+            continue
+        if not isinstance(docs_url, str) or len(docs_url) > 2048:
+            rejected.append({"index": str(index), "reason": "invalid_documentation_url"})
+            continue
+        try:
+            parsed = urlsplit(docs_url.strip())
+            host = (parsed.hostname or "").rstrip(".").lower()
+            if (
+                parsed.scheme.lower() != "https"
+                or not host
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+                or parsed.port not in (None, 443)
+                or host == "localhost"
+                or host.endswith((".localhost", ".local", ".internal"))
+                or not re.fullmatch(r"[a-z0-9.-]{1,253}", host)
+            ):
+                raise ValueError("unsafe_url")
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                address = None
+            if address is not None and not address.is_global:
+                raise ValueError("unsafe_address")
+            path = parsed.path or "/"
+            if len(path) > 1024:
+                raise ValueError("path_too_long")
+        except (ValueError, TypeError):
+            rejected.append({"index": str(index), "reason": "unsafe_documentation_url"})
+            continue
+        seen.add(normalized_id)
+        candidates.append({
+            "provider_id": normalized_id,
+            "name": name.strip(),
+            "documentation_url": f"https://{host}{path}",
+            "source_status": "OWNER_SUPPLIED_UNVERIFIED",
+            "domain_ownership_verified": False,
+            "documentation_reviewed": False,
+            "security_reviewed": False,
+            "owner_approved": False,
+            "adapter_prepared": False,
+            "registered": False,
+            "execution_allowed": False,
+        })
+
+    return {
+        "schema_version": 1,
+        "catalogue": "owner_supplied_documentation",
+        "discovery_mode": "metadata_only",
+        "candidate_count": len(candidates),
+        "candidates": candidates,
+        "rejected_sources": rejected[:100],
+        "network_requests": 0,
+        "authentication_attempted": False,
+        "documents_fetched": False,
+        "connectors_registered": False,
+        "execution_allowed": False,
+        "approval_required": True,
+        "truncated": len(sources) > limit,
+    }
