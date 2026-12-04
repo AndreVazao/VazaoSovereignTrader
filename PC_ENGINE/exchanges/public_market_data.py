@@ -17,6 +17,12 @@ from PC_ENGINE.core.platform_connectors import (
 _SYMBOL = re.compile(r"^[A-Z0-9]{2,20}/[A-Z0-9]{2,20}$")
 _TIMEFRAME = re.compile(r"^(1m|3m|5m|15m|30m|1h|2h|4h|6h|12h|1d|3d|1w)$")
 _ALLOWED_OPERATIONS = frozenset({"ticker", "ohlcv", "order_book", "trades"})
+_CCXT_METHODS = {
+    "ticker": "fetchTicker",
+    "ohlcv": "fetchOHLCV",
+    "order_book": "fetchOrderBook",
+    "trades": "fetchTrades",
+}
 
 
 class PublicExchangeAdapterError(ValueError):
@@ -49,8 +55,6 @@ class CcxtPublicMarketDataAdapter:
             raise PublicExchangeAdapterError("unsupported_exchange")
         self.provider_id = f"ccxt.{venue_id}.spot"
         self.venue = venue_id
-        # Production runtime may inject the already-public MarketRadar client.
-        # Sharing it avoids duplicate CCXT sessions on constrained PCs.
         self._client = client if client is not None else exchange_type({
             "enableRateLimit": True,
             "timeout": int(timeout_ms),
@@ -78,6 +82,12 @@ class CcxtPublicMarketDataAdapter:
             return None
         return result if math.isfinite(result) else None
 
+    def _require_supported(self, operation: str) -> None:
+        has_map = getattr(self._client, "has", {})
+        method = _CCXT_METHODS[operation]
+        if isinstance(has_map, Mapping) and has_map.get(method) is False:
+            raise PublicExchangeAdapterError("operation_unsupported_by_venue")
+
     def read(
         self,
         capability: str,
@@ -97,12 +107,13 @@ class CcxtPublicMarketDataAdapter:
         if not math.isfinite(timeout) or not 0.1 <= timeout <= 60:
             raise PublicExchangeAdapterError("invalid_timeout")
 
-        # CCXT stores timeout on the client. Serialize calls so a concurrent
-        # request cannot change another request's timeout while it is in flight.
         with self._lock:
+            self._require_supported(operation)
             self._client.timeout = max(100, int(timeout * 1000))
             if operation == "ticker":
                 raw = self._client.fetch_ticker(symbol)
+                if not isinstance(raw, Mapping):
+                    raise PublicExchangeAdapterError("invalid_provider_response")
                 return {
                     "venue": self.venue,
                     "symbol": symbol,
@@ -120,10 +131,9 @@ class CcxtPublicMarketDataAdapter:
                 limit = request.get("limit", 100)
                 if type(limit) is not int or not 1 <= limit <= 500:
                     raise PublicExchangeAdapterError("invalid_limit")
-                has_map = getattr(self._client, "has", {})
-                if isinstance(has_map, Mapping) and has_map.get("fetchTrades") is False:
-                    raise PublicExchangeAdapterError("operation_unsupported_by_venue")
                 trades = self._client.fetch_trades(symbol, limit=limit)
+                if not isinstance(trades, (list, tuple)):
+                    raise PublicExchangeAdapterError("invalid_provider_response")
                 normalized_trades = []
                 for trade in trades[:limit]:
                     if not isinstance(trade, Mapping):
@@ -158,6 +168,8 @@ class CcxtPublicMarketDataAdapter:
                 candles = self._client.fetch_ohlcv(
                     symbol, timeframe=timeframe, limit=limit
                 )
+                if not isinstance(candles, (list, tuple)):
+                    raise PublicExchangeAdapterError("invalid_provider_response")
                 normalized = []
                 for candle in candles[:limit]:
                     if not isinstance(candle, (list, tuple)) or len(candle) < 6:
@@ -177,15 +189,22 @@ class CcxtPublicMarketDataAdapter:
             if type(depth) is not int or not 1 <= depth <= 50:
                 raise PublicExchangeAdapterError("invalid_limit")
             book = self._client.fetch_order_book(symbol, limit=depth)
+            if not isinstance(book, Mapping):
+                raise PublicExchangeAdapterError("invalid_provider_response")
+
             def levels(name: str) -> list[list[float]]:
+                raw_levels = book.get(name, [])
+                if not isinstance(raw_levels, (list, tuple)):
+                    return []
                 result = []
-                for level in book.get(name, [])[:depth]:
+                for level in raw_levels[:depth]:
                     if not isinstance(level, (list, tuple)) or len(level) < 2:
                         continue
                     price, amount = self._number(level[0]), self._number(level[1])
                     if price is not None and amount is not None and price > 0 and amount >= 0:
                         result.append([price, amount])
                 return result
+
             return {
                 "venue": self.venue,
                 "symbol": symbol,
