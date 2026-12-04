@@ -111,15 +111,16 @@ def discover_ccxt_providers(*, limit: int = _MAX_VENUES) -> dict[str, Any]:
     if not isinstance(raw_venues, (list, tuple)):
         raise ProviderDiscoveryError("invalid_ccxt_exchange_catalog")
 
+    # Filter before sorting: malformed mixed-type catalogue entries must not
+    # trigger Python's cross-type comparison error or abort valid discovery.
+    venue_names = sorted(item for item in raw_venues if isinstance(item, str))
     candidates: list[dict[str, Any]] = []
     seen: set[str] = set()
     failures: list[dict[str, str]] = []
 
-    for raw_venue in sorted(raw_venues):
+    for raw_venue in venue_names:
         if len(candidates) >= limit:
             break
-        if not isinstance(raw_venue, str):
-            continue
         venue = raw_venue.strip().lower()
         if venue in seen:
             continue
@@ -178,5 +179,5 @@ def discover_ccxt_providers(*, limit: int = _MAX_VENUES) -> dict[str, Any]:
         "provider_code_executed": False,
         "execution_allowed": False,
         "approval_required": True,
-        "truncated": len(seen) < len(raw_venues) or len(candidates) >= limit,
+        "truncated": len(candidates) >= limit or len(seen) < len(venue_names),
     }
