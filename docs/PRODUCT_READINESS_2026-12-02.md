@@ -1,3 +1,37 @@
+# VST Product Readiness — 2026-12-04 checkpoint
+
+**Verified main:** `efe779e075283e5cf1b5d4afde9d3b05eeb0cbe2`  
+**Active implementation PR:** #612, HEAD `738f10a212767f4f89ab39240bd3c04268a17190`  
+**Decision:** NOT COMPLETE. Continue PAPER/public-read-only engineering; no production third-party connectors and no physical-install acceptance claim.
+
+## Exact-HEAD evidence
+
+| Workflow | Run | Result |
+|---|---:|---|
+| Python | [47280093678](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093678) | 1,819 passed, 5 skipped, 101 subtests passed |
+| Connector sandbox Linux | [47280093665](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093665) | 145 passed |
+| Trading engine PAPER | [47280093762](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093762) | Passed |
+| Windows EXE + installer | [47280093744](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/47280093744) | EXE build/smoke passed; installer job still in progress at checkpoint |
+
+The Windows workflow is not fully green until both EXE and installer jobs complete. The preceding code HEAD `d26fc427...` passed all four workflows, but it does not include the current ancestor-path hardening and must not be used as evidence for HEAD `738f10a`.
+
+## Current implementation state
+
+- POSIX trust-state storage now enforces the full directory path boundary, including ancestor symlink/type/ownership/write-permission checks, in addition to strict file metadata, bounded canonical state, monotonic generation, append-only revocations, locking and atomic durable writes.
+- FIFO reads are non-blocking. Oversized encoded state is rejected before temporary-file creation.
+- Four original CodeRabbit findings have been corrected and their inline threads resolved. An incremental review was requested for HEAD `738f10a`; no new review findings are recorded yet. No independent human security approval exists.
+- Windows trust-state backend remains unsupported. DPAPI alone is not anti-rollback.
+- Production root provisioning/rotation, hardware-backed anti-rollback, immutable verified-to-executed runtime identity, supervisor/ConnectorRegistry integration, provider egress controls and independent Windows connector isolation remain blockers.
+- Learning Vault has explicit backup/verify/restore primitives and tests. Full migration, crash-recovery, backup rotation/cadence and tenant-isolation drills remain incomplete.
+- Public Market Data endurance and low-resource Windows acceptance remain pending. No physical target-PC validation is implied by GitHub CI.
+- Android distribution/device acceptance, LAN/Tailscale discovery and pairing, and chronological out-of-sample research validation remain pending.
+
+## Operating boundary
+
+PAPER-only; public/read-only data. No private exchange credentials, LIVE mode, real orders, withdrawals or third-party connector activation. No direct main edits. Vercel previews are not code tests. Physical Windows acceptance remains separate from hosted CI.
+
+---
+
 # VST Product Readiness — 2026-12-02
 
 **Repository:** AndreVazao/VazaoSovereignTrader  
