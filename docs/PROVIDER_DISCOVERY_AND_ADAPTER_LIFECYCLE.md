@@ -24,9 +24,10 @@ The provider catalogue is open-ended. Exchanges, brokers, market-data vendors, w
 
 - `ConnectorManifest` and typed provider categories/access methods exist in `PC_ENGINE/core/platform_connectors.py`.
 - `ConnectorRegistry` checks manifest capability, owner grant and provider verification; it applies request/response size bounds and per-provider rate limits.
-- `CcxtPublicMarketDataAdapter` in `PC_ENGINE/exchanges/public_market_data.py` constructs an unauthenticated CCXT client and exposes only public ticker, OHLCV and order-book reads.
+- `CcxtPublicMarketDataAdapter` in `PC_ENGINE/exchanges/public_market_data.py` exposes bounded, unauthenticated public ticker, OHLCV, order-book and trades reads, plus funding-rate and open-interest reads only when the venue declares those methods as native support.
 - `build_public_exchange_connector()` accepts any venue exposed by the installed CCXT package; this is broader than a fixed four-exchange list. It does not mean every venue has been reviewed or is production approved.
-- Current public adapter data fields are normalized ticker timestamp/last/bid/ask/high/low/base volume/quote volume; OHLCV candles; and order-book timestamp/bids/asks. Trades, funding, open interest, liquidation feeds, options/derivatives metadata and private account data are not exposed by this adapter today.
+- Public responses are normalized to finite numeric fields and bounded collections; raw exchange-specific `info` payloads are not returned. Trades are limited to 500 records, order-book depth to 50 levels, and OHLCV history to 500 candles. Derivatives methods fail closed when support is absent, false, unknown or emulated.
+- Injected CCXT clients are accepted only when credential state can be inspected and is empty. The guard checks common API/account credential names (including login aliases) case-insensitively through nested mappings and sequences, detects cycles, bounds traversal depth/size, and rejects unreadable, oversized or excessively nested configuration. Unknown non-string credential values are treated as present. This is a defensive client-state check, not a substitute for OS isolation or a separate public-only process.
 - Existing runtime authorization is not a third-party code execution approval system. Production untrusted connector execution remains disabled.
 
 ## Capability expansion rules
