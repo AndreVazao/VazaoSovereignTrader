@@ -34,26 +34,63 @@ class PublicExchangeAdapterError(ValueError):
 
 
 _CREDENTIAL_FIELDS = frozenset({
-    "apiKey", "secret", "password", "uid", "token", "privateKey",
-    "walletAddress", "accountId",
+    "apikey", "secret", "password", "uid", "token", "privatekey",
+    "walletaddress", "accountid", "accesstoken", "refreshtoken",
+    "clientid", "clientsecret", "passphrase", "twofa",
 })
 
 
-def _contains_nonempty_credentials(value: object, *, depth: int = 0) -> bool:
-    if depth > 4:
-        return False
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            if isinstance(key, str) and key in _CREDENTIAL_FIELDS:
-                if item is not None and item != "" and item != b"":
-                    return True
-            if isinstance(item, Mapping) and _contains_nonempty_credentials(item, depth=depth + 1):
-                return True
+def _credential_key(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.casefold().replace("_", "").replace("-", "")
+
+
+def _contains_nonempty_credentials(
+    value: object,
+    *,
+    max_depth: int = 8,
+    max_nodes: int = 4096,
+) -> bool:
+    """Fail closed on credentials, cyclic/oversized structures or excessive depth."""
+    pending: list[tuple[object, int]] = [(value, 0)]
+    visited: set[int] = set()
+    inspected = 0
+    containers = (Mapping, list, tuple, set, frozenset)
+
+    while pending:
+        current, depth = pending.pop()
+        inspected += 1
+        if inspected > max_nodes or depth > max_depth:
+            return True
+        if not isinstance(current, containers):
+            continue
+
+        identity = id(current)
+        if identity in visited:
+            continue
+        visited.add(identity)
+
+        if isinstance(current, Mapping):
+            for key, item in current.items():
+                normalized_key = _credential_key(key)
+                if normalized_key in _CREDENTIAL_FIELDS:
+                    if item is not None and item != "" and item != b"":
+                        return True
+                if isinstance(item, containers):
+                    pending.append((item, depth + 1))
+        else:
+            pending.extend(
+                (item, depth + 1) for item in current if isinstance(item, containers)
+            )
     return False
 
 
 def _require_unauthenticated_client(client: object) -> None:
-    config = getattr(client, "config", None)
+    try:
+        config = getattr(client, "config", None)
+    except Exception:
+        raise PublicExchangeAdapterError("client_credential_state_unreadable") from None
     if _contains_nonempty_credentials(config):
         raise PublicExchangeAdapterError("authenticated_client_not_allowed")
     for field in _CREDENTIAL_FIELDS:
