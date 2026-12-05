@@ -1,0 +1,87 @@
+"""Bridge signed runtime trust bundles to administrator-protected POSIX state.
+
+This records verified generations/revocations only. It does not authorize or
+launch connectors. The root public key must be provisioned independently by
+an administrator/OS trust boundary; this module never initializes trust state.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Mapping
+
+from PC_ENGINE.core.connector_runtime_trust_bundle import (
+    RuntimeTrustBundleError,
+    verify_runtime_trust_bundle,
+)
+from PC_ENGINE.core.protected_runtime_trust_state import (
+    PosixProtectedTrustStateStore,
+    ProtectedTrustStateError,
+)
+
+
+def verify_and_record_runtime_trust_bundle(
+    document: Mapping[str, Any] | bytes | str,
+    detached_signature: Mapping[str, str],
+    *,
+    trusted_root_public_key: bytes,
+    expected_root_key_id: str,
+    state_store: PosixProtectedTrustStateStore,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify a bundle against persisted state, then atomically record advancement.
+
+    Same-generation input is idempotent only when the revocation set is exactly
+    identical. Higher generations may only add revocations. Missing/corrupt
+    state, unsupported stores and concurrent conflicting updates fail closed.
+    """
+    if type(state_store) is not PosixProtectedTrustStateStore:
+        raise RuntimeTrustBundleError("runtime_trust_bundle_state_store_unsupported")
+
+    try:
+        current = state_store.load()
+    except ProtectedTrustStateError:
+        raise RuntimeTrustBundleError("runtime_trust_bundle_protected_state_unavailable") from None
+
+    try:
+        verified = verify_runtime_trust_bundle(
+            document,
+            detached_signature,
+            trusted_root_public_key=trusted_root_public_key,
+            expected_root_key_id=expected_root_key_id,
+            minimum_generation=current["generation"],
+            previously_revoked_key_ids=frozenset(current["revoked_key_ids"]),
+            now=now,
+        )
+    except RuntimeTrustBundleError:
+        raise
+
+    candidate_generation = verified["generation"]
+    candidate_revocations = verified["revoked_key_ids"]
+    current_revocations = current["revoked_key_ids"]
+
+    if candidate_generation == current["generation"]:
+        if candidate_revocations != current_revocations:
+            raise RuntimeTrustBundleError("runtime_trust_bundle_same_generation_conflict")
+        return verified
+
+    try:
+        state_store.advance(
+            generation=candidate_generation,
+            revoked_key_ids=candidate_revocations,
+        )
+    except ProtectedTrustStateError:
+        # Another process may have committed the exact same verified update.
+        # Accept only that exact state; never treat a different concurrent write
+        # as success and never reinitialize a missing/corrupt store.
+        try:
+            observed = state_store.load()
+        except ProtectedTrustStateError:
+            raise RuntimeTrustBundleError("runtime_trust_bundle_protected_state_unavailable") from None
+        if (
+            observed["generation"] == candidate_generation
+            and observed["revoked_key_ids"] == candidate_revocations
+        ):
+            return verified
+        raise RuntimeTrustBundleError("runtime_trust_bundle_protected_state_conflict") from None
+
+    return verified
