@@ -33,6 +33,21 @@ class FakeExchange:
             {"id": "bad", "timestamp": 1001, "side": "unknown", "price": float("nan"), "amount": 1, "cost": None},
         ][:limit]
 
+    def fetch_funding_rate(self, symbol):
+        self.calls.append(("funding_rate", symbol))
+        return {
+            "fundingRate": 0.0001, "fundingTimestamp": 2000,
+            "timestamp": 1000, "markPrice": 101, "indexPrice": 100,
+            "info": {"private": "must_not_escape"},
+        }
+
+    def fetch_open_interest(self, symbol):
+        self.calls.append(("open_interest", symbol))
+        return {
+            "openInterestAmount": 25, "openInterestValue": 2500,
+            "timestamp": 1000, "info": {"private": "must_not_escape"},
+        }
+
 
 @pytest.fixture
 def adapter(monkeypatch):
@@ -71,6 +86,82 @@ def test_public_adapter_normalizes_bounded_public_trades(adapter):
         "cost": 20.0,
     }]
     assert adapter._client.calls[-1] == ("trades", "BTC/USDT", 10)
+
+
+def test_public_adapter_normalizes_public_funding_rate(adapter):
+    result = adapter.read(
+        "public_market_data.read",
+        {"operation": "funding_rate", "symbol": "BTC/USDT"},
+        timeout_seconds=4,
+    )
+    assert result == {
+        "venue": "binance",
+        "symbol": "BTC/USDT",
+        "operation": "funding_rate",
+        "funding_rate": 0.0001,
+        "funding_timestamp": 2000.0,
+        "timestamp": 1000.0,
+        "mark_price": 101.0,
+        "index_price": 100.0,
+    }
+    assert adapter._client.calls[-1] == ("funding_rate", "BTC/USDT")
+
+
+def test_public_adapter_normalizes_public_open_interest(adapter):
+    result = adapter.read(
+        "public_market_data.read",
+        {"operation": "open_interest", "symbol": "BTC/USDT"},
+        timeout_seconds=4,
+    )
+    assert result == {
+        "venue": "binance",
+        "symbol": "BTC/USDT",
+        "operation": "open_interest",
+        "open_interest_amount": 25.0,
+        "open_interest_value": 2500.0,
+        "timestamp": 1000.0,
+    }
+    assert adapter._client.calls[-1] == ("open_interest", "BTC/USDT")
+
+
+@pytest.mark.parametrize("operation,method", [
+    ("funding_rate", "fetchFundingRate"),
+    ("open_interest", "fetchOpenInterest"),
+])
+def test_derivatives_public_operations_fail_closed_when_unsupported(adapter, operation, method):
+    adapter._client.has = {method: False}
+    with pytest.raises(module.PublicExchangeAdapterError, match="operation_unsupported_by_venue"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": operation, "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
+
+
+def test_public_adapter_rejects_authenticated_injected_client(adapter):
+    adapter._client.config["apiKey"] = "must-not-be-accepted"
+    with pytest.raises(module.PublicExchangeAdapterError, match="authenticated_client_not_allowed"):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+
+def test_public_adapter_rejects_nonfinite_funding_rate(adapter):
+    adapter._client.fetch_funding_rate = lambda symbol: {"fundingRate": float("nan")}
+    with pytest.raises(module.PublicExchangeAdapterError, match="invalid_provider_response"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": "funding_rate", "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
+
+
+def test_public_adapter_rejects_negative_open_interest(adapter):
+    adapter._client.fetch_open_interest = lambda symbol: {"openInterestAmount": -1}
+    with pytest.raises(module.PublicExchangeAdapterError, match="invalid_provider_response"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": "open_interest", "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
 
 
 def test_public_adapter_rejects_unsupported_trade_endpoint(adapter):
