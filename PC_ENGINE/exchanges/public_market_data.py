@@ -122,6 +122,12 @@ class CcxtPublicMarketDataAdapter:
     def _require_supported(self, operation: str) -> None:
         has_map = getattr(self._client, "has", {})
         method = _CCXT_METHODS[operation]
+        if operation in {"funding_rate", "open_interest"}:
+            # Derivatives reads are enabled only for explicitly native support.
+            # Missing/None and CCXT-emulated declarations fail closed.
+            if not isinstance(has_map, Mapping) or has_map.get(method) is not True:
+                raise PublicExchangeAdapterError("operation_unsupported_by_venue")
+            return
         if isinstance(has_map, Mapping) and has_map.get(method) is False:
             raise PublicExchangeAdapterError("operation_unsupported_by_venue")
 
