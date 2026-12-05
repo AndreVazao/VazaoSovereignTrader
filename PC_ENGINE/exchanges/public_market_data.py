@@ -36,12 +36,12 @@ class PublicExchangeAdapterError(ValueError):
 _CREDENTIAL_FIELDS = frozenset({
     "apikey", "secret", "password", "uid", "token", "privatekey",
     "walletaddress", "accountid", "accesstoken", "refreshtoken",
-    "clientid", "clientsecret", "passphrase", "twofa",
+    "clientid", "clientsecret", "passphrase", "twofa", "login",
 })
 _CREDENTIAL_ATTRIBUTES = (
     "apiKey", "secret", "password", "uid", "token", "privateKey",
     "walletAddress", "accountId", "accessToken", "refreshToken",
-    "clientId", "clientSecret", "passphrase", "twofa",
+    "clientId", "clientSecret", "passphrase", "twofa", "login",
 )
 
 
@@ -49,6 +49,14 @@ def _credential_key(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     return value.casefold().replace("_", "").replace("-", "")
+
+
+def _credential_value_present(value: object) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (str, bytes)):
+        return len(value) > 0
+    return True
 
 
 def _contains_nonempty_credentials(
@@ -78,33 +86,39 @@ def _contains_nonempty_credentials(
 
         if isinstance(current, Mapping):
             for key, item in current.items():
-                normalized_key = _credential_key(key)
-                if normalized_key in _CREDENTIAL_FIELDS:
-                    if item is not None and item != "" and item != b"":
-                        return True
+                if _credential_key(key) in _CREDENTIAL_FIELDS and _credential_value_present(item):
+                    return True
                 if isinstance(item, containers):
+                    if inspected + len(pending) >= max_nodes:
+                        return True
                     pending.append((item, depth + 1))
         else:
-            pending.extend(
-                (item, depth + 1) for item in current if isinstance(item, containers)
-            )
+            for item in current:
+                if isinstance(item, containers):
+                    if inspected + len(pending) >= max_nodes:
+                        return True
+                    pending.append((item, depth + 1))
     return False
 
 
 def _require_unauthenticated_client(client: object) -> None:
     try:
         config = getattr(client, "config", None)
+        if _contains_nonempty_credentials(config):
+            raise PublicExchangeAdapterError("authenticated_client_not_allowed")
+    except PublicExchangeAdapterError:
+        raise
     except Exception:
         raise PublicExchangeAdapterError("client_credential_state_unreadable") from None
-    if _contains_nonempty_credentials(config):
-        raise PublicExchangeAdapterError("authenticated_client_not_allowed")
+
     for field in _CREDENTIAL_ATTRIBUTES:
         try:
             value = getattr(client, field, None)
         except Exception:
             raise PublicExchangeAdapterError("client_credential_state_unreadable") from None
-        if value is not None and value != "" and value != b"":
+        if _credential_value_present(value):
             raise PublicExchangeAdapterError("authenticated_client_not_allowed")
+
 
 
 class CcxtPublicMarketDataAdapter:
