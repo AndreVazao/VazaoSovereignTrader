@@ -10,6 +10,14 @@ class FakeExchange:
         self.config = config
         self.timeout = config["timeout"]
         self.calls = []
+        self.has = {
+            "fetchTicker": True,
+            "fetchOHLCV": True,
+            "fetchOrderBook": True,
+            "fetchTrades": True,
+            "fetchFundingRate": True,
+            "fetchOpenInterest": True,
+        }
 
     def fetch_ticker(self, symbol):
         self.calls.append(("ticker", symbol))
