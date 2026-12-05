@@ -138,6 +138,21 @@ def test_derivatives_public_operations_fail_closed_when_unsupported(adapter, ope
         )
 
 
+@pytest.mark.parametrize("declared", ["emulated", None])
+@pytest.mark.parametrize("operation,method", [
+    ("funding_rate", "fetchFundingRate"),
+    ("open_interest", "fetchOpenInterest"),
+])
+def test_derivatives_public_operations_require_native_support(adapter, operation, method, declared):
+    adapter._client.has = {method: declared}
+    with pytest.raises(module.PublicExchangeAdapterError, match="operation_unsupported_by_venue"):
+        adapter.read(
+            "public_market_data.read",
+            {"operation": operation, "symbol": "BTC/USDT"},
+            timeout_seconds=4,
+        )
+
+
 def test_public_adapter_rejects_authenticated_injected_client(adapter):
     adapter._client.config["apiKey"] = "must-not-be-accepted"
     with pytest.raises(module.PublicExchangeAdapterError, match="authenticated_client_not_allowed"):
