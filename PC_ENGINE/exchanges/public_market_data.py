@@ -16,17 +16,53 @@ from PC_ENGINE.core.platform_connectors import (
 
 _SYMBOL = re.compile(r"^[A-Z0-9]{2,20}/[A-Z0-9]{2,20}$")
 _TIMEFRAME = re.compile(r"^(1m|3m|5m|15m|30m|1h|2h|4h|6h|12h|1d|3d|1w)$")
-_ALLOWED_OPERATIONS = frozenset({"ticker", "ohlcv", "order_book", "trades"})
+_ALLOWED_OPERATIONS = frozenset({
+    "ticker", "ohlcv", "order_book", "trades", "funding_rate", "open_interest"
+})
 _CCXT_METHODS = {
     "ticker": "fetchTicker",
     "ohlcv": "fetchOHLCV",
     "order_book": "fetchOrderBook",
     "trades": "fetchTrades",
+    "funding_rate": "fetchFundingRate",
+    "open_interest": "fetchOpenInterest",
 }
 
 
 class PublicExchangeAdapterError(ValueError):
     """Raised for invalid or unsupported public market-data requests."""
+
+
+_CREDENTIAL_FIELDS = frozenset({
+    "apiKey", "secret", "password", "uid", "token", "privateKey",
+    "walletAddress", "accountId",
+})
+
+
+def _contains_nonempty_credentials(value: object, *, depth: int = 0) -> bool:
+    if depth > 4:
+        return False
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and key in _CREDENTIAL_FIELDS:
+                if item is not None and item != "" and item != b"":
+                    return True
+            if isinstance(item, Mapping) and _contains_nonempty_credentials(item, depth=depth + 1):
+                return True
+    return False
+
+
+def _require_unauthenticated_client(client: object) -> None:
+    config = getattr(client, "config", None)
+    if _contains_nonempty_credentials(config):
+        raise PublicExchangeAdapterError("authenticated_client_not_allowed")
+    for field in _CREDENTIAL_FIELDS:
+        try:
+            value = getattr(client, field, None)
+        except Exception:
+            raise PublicExchangeAdapterError("client_credential_state_unreadable") from None
+        if value is not None and value != "" and value != b"":
+            raise PublicExchangeAdapterError("authenticated_client_not_allowed")
 
 
 class CcxtPublicMarketDataAdapter:
@@ -60,6 +96,7 @@ class CcxtPublicMarketDataAdapter:
             "timeout": int(timeout_ms),
             "options": {"defaultType": "spot"},
         })
+        _require_unauthenticated_client(self._client)
         self._lock = lock if lock is not None else Lock()
 
     @staticmethod
@@ -157,6 +194,43 @@ class CcxtPublicMarketDataAdapter:
                     "symbol": symbol,
                     "operation": "trades",
                     "trades": normalized_trades,
+                }
+            if operation == "funding_rate":
+                raw = self._client.fetch_funding_rate(symbol)
+                if not isinstance(raw, Mapping):
+                    raise PublicExchangeAdapterError("invalid_provider_response")
+                funding_rate = self._number(raw.get("fundingRate"))
+                if funding_rate is None:
+                    raise PublicExchangeAdapterError("invalid_provider_response")
+                return {
+                    "venue": self.venue,
+                    "symbol": symbol,
+                    "operation": "funding_rate",
+                    "funding_rate": funding_rate,
+                    "funding_timestamp": self._number(raw.get("fundingTimestamp")),
+                    "timestamp": self._number(raw.get("timestamp")),
+                    "mark_price": self._number(raw.get("markPrice")),
+                    "index_price": self._number(raw.get("indexPrice")),
+                }
+            if operation == "open_interest":
+                raw = self._client.fetch_open_interest(symbol)
+                if not isinstance(raw, Mapping):
+                    raise PublicExchangeAdapterError("invalid_provider_response")
+                amount = self._number(raw.get("openInterestAmount"))
+                value = self._number(raw.get("openInterestValue"))
+                if amount is None and value is None:
+                    raise PublicExchangeAdapterError("invalid_provider_response")
+                if amount is not None and amount < 0:
+                    raise PublicExchangeAdapterError("invalid_provider_response")
+                if value is not None and value < 0:
+                    raise PublicExchangeAdapterError("invalid_provider_response")
+                return {
+                    "venue": self.venue,
+                    "symbol": symbol,
+                    "operation": "open_interest",
+                    "open_interest_amount": amount,
+                    "open_interest_value": value,
+                    "timestamp": self._number(raw.get("timestamp")),
                 }
             if operation == "ohlcv":
                 timeframe = request.get("timeframe", "1h")
