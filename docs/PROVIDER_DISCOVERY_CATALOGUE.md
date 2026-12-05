@@ -25,7 +25,9 @@ This is discovery of the locally installed CCXT catalogue, not internet-wide cra
 
 ## Next stages
 
-Official API documentation analysis, normalized capability mapping, adapter generation, dependency/provenance verification, isolated adversarial tests, signed security evidence, explicit owner approval and revocable activation remain separate gates. The existing public CCXT adapter exposes bounded ticker, OHLCV, order-book and trades reads. This discovery change does not broaden that adapter or change PAPER mode.
+Official API documentation analysis, normalized capability mapping, adapter generation, dependency/provenance verification, isolated adversarial tests, signed security evidence, explicit owner approval and revocable activation remain separate gates. The public CCXT adapter exposes bounded ticker, OHLCV, order-book and trades reads, plus separate funding-rate and open-interest reads where the venue explicitly advertises native support. Each operation is checked independently against CCXT's `has` map; explicit `false` fails closed and emulated methods are not treated as native support. Funding/open-interest responses are normalized to finite numeric fields and raw exchange-specific `info` payloads are never returned.
+
+The adapter rejects injected clients with non-empty credential fields (API key, secret, password, UID, token, private key, wallet/account identifiers). Reusing a Radar client is allowed only when it is demonstrably unauthenticated. These derivatives data reads are public observations only: they do not enable account access, leverage changes, orders or other mutations. This change does not alter PAPER mode.
 
 ## Adapter expansion in this branch
 
