@@ -460,3 +460,16 @@ def test_public_adapter_rejects_config_mapping_that_raises_during_iteration():
         match="client_credential_state_unreadable",
     ):
         module.CcxtPublicMarketDataAdapter("binance", client=BrokenConfigClient())
+
+
+@pytest.mark.parametrize("config", [
+    {f"scalar_{index}": index for index in range(5000)},
+    list(range(5000)),
+])
+def test_public_adapter_rejects_oversized_scalar_only_config(adapter, config):
+    adapter._client.config = config
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="authenticated_client_not_allowed",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
