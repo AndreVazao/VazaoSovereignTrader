@@ -361,3 +361,55 @@ def test_public_adapter_rejects_malformed_trade_payload(adapter):
             {"operation": "trades", "symbol": "BTC/USDT"},
             timeout_seconds=4,
         )
+
+@pytest.mark.parametrize("config", [
+    {"options": [{"nested": {"apiKey": "secret"}}]},
+    {"OPTIONS": {"APIKEY": "secret"}},
+    {"account": {"credentials": {"private_key": "secret"}}},
+    {"options": {"accessToken": "secret"}},
+])
+def test_public_adapter_rejects_credentials_in_nested_or_aliased_config(adapter, config):
+    adapter._client.config = config
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="authenticated_client_not_allowed",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+
+def test_public_adapter_rejects_excessively_nested_client_config(adapter):
+    nested = {"leaf": {"apiKey": "secret"}}
+    for _ in range(12):
+        nested = {"next": nested}
+    adapter._client.config = nested
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="authenticated_client_not_allowed",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+
+def test_public_adapter_rejects_unreadable_config_property():
+    class UnreadableConfigClient:
+        @property
+        def config(self):
+            raise RuntimeError("config unavailable")
+
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="client_credential_state_unreadable",
+    ):
+        module.CcxtPublicMarketDataAdapter(
+            "binance",
+            client=UnreadableConfigClient(),
+        )
+
+
+def test_public_adapter_checks_canonical_ccxt_credential_attributes(adapter):
+    adapter._client.config = {}
+    adapter._client.apiKey = "attribute-secret"
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="authenticated_client_not_allowed",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
