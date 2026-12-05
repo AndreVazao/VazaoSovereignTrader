@@ -1,0 +1,59 @@
+# Provider discovery and adapter lifecycle
+
+**Status:** architecture contract; discovery is advisory and never grants execution permission.
+**Security invariant:** an exchange/provider never receives access to VST strategy, Learning Vault, risk engine, credentials, or execution authority.
+
+## Product scope
+
+The provider catalogue is open-ended. Exchanges, brokers, market-data vendors, wallets, portfolio services, fintech providers and authorized web/desktop/mobile services may be discovered over time. Binance, Coinbase, OKX and BingX are examples, not an allow-list or product boundary.
+
+## Lifecycle
+
+1. **Discover** provider metadata from maintained public catalogues, CCXT's installed exchange catalogue, official provider directories, or an owner-supplied endpoint/documentation URL. Discovery is metadata-only; it must not submit credentials, create an authenticated client, or register an adapter.
+2. **Inspect API** official documentation, API version, base domains, authentication model, public/private endpoint separation, data schemas, rate limits, WebSocket support, pagination, regional restrictions, terms, deprecation policy and incident/security notices. Record source URLs and retrieval timestamps.
+3. **Map capabilities** into typed VST capabilities. Examples: `public_market_data.read`, `account_identity.read`, `account_permissions.read`, `balances.read`, `positions.read`, `orders.read`. Unknown or ambiguous capabilities are denied. Mutations such as `orders.create`, `orders.cancel`, `funds.transfer` and `funds.withdraw` remain disabled.
+4. **Prepare adapter** behind the provider-neutral `ConnectorAdapter.read` contract. The adapter receives only a capability and bounded JSON request. It must not receive VST internals, strategy objects, Learning Vault handles, risk state, execution controls, or broad credential access.
+5. **Verify supply chain**: pin package and dependency versions; record source commit/release, package hashes, signer identity and provenance; inspect dependency tree and license; reject mutable/unpinned artifacts and unexpected network destinations. A hash alone is not proof of publisher identity.
+6. **Test in isolation** with deterministic fake endpoints first, then recorded fixtures, then explicitly approved public endpoints. Include malformed/oversized payloads, rate-limit responses, timeouts, DNS/redirect abuse, credential leakage, filesystem escape, child processes, crash cleanup and denial of undeclared capabilities.
+7. **Security review** produces a signed evidence record: exact adapter/runtime hashes, test results, requested capabilities, network destinations, data classes, limitations, reviewer and expiry/revalidation date.
+8. **Owner approval** is a separate, explicit grant for the exact provider, adapter hash, capability set and environment. Discovery, tests, provider verification or a green CI run never imply approval.
+9. **Activate narrowly** only after the platform-specific OS sandbox, trust-root, immutable verification-to-execution identity, egress enforcement and revocation gates pass. Public-data access and private account access are separate grants.
+10. **Monitor and revoke** on signature/hash drift, API changes, anomalous traffic, repeated failures, expired review or owner request. Revocation must prevent new launches and terminate active workers.
+
+## Current implementation evidence
+
+- `ConnectorManifest` and typed provider categories/access methods exist in `PC_ENGINE/core/platform_connectors.py`.
+- `ConnectorRegistry` checks manifest capability, owner grant and provider verification; it applies request/response size bounds and per-provider rate limits.
+- `CcxtPublicMarketDataAdapter` in `PC_ENGINE/exchanges/public_market_data.py` constructs an unauthenticated CCXT client and exposes only public ticker, OHLCV and order-book reads.
+- `build_public_exchange_connector()` accepts any venue exposed by the installed CCXT package; this is broader than a fixed four-exchange list. It does not mean every venue has been reviewed or is production approved.
+- Current public adapter data fields are normalized ticker timestamp/last/bid/ask/high/low/base volume/quote volume; OHLCV candles; and order-book timestamp/bids/asks. Trades, funding, open interest, liquidation feeds, options/derivatives metadata and private account data are not exposed by this adapter today.
+- Existing runtime authorization is not a third-party code execution approval system. Production untrusted connector execution remains disabled.
+
+## Capability expansion rules
+
+Do not infer that a provider supports a capability merely because a similarly named method exists. Require all of:
+- official API evidence and a documented schema;
+- explicit provider manifest declaration;
+- a narrow adapter method with bounded input/output;
+- owner grant for the exact capability;
+- provider verification and exact artifact identity;
+- passing isolated negative and positive tests;
+- OS-enforced destination policy and worker isolation.
+
+A provider's API key, OAuth token or SDK must never be passed to discovery or documentation analysis. Private account onboarding, when separately released, begins with read-only scopes and a dedicated owner-controlled secret-entry/vault path; secrets never enter chat or third-party adapter metadata.
+
+## Data catalogue and quality metadata
+
+Every normalized observation should preserve provider ID, instrument/symbol, market type, capability, source timestamp, receive timestamp, sequence/update ID where supplied, schema/version, units, quote currency, endpoint/source reference, freshness, and quality flags. Missing values remain missing; never convert unavailable/stale data into zero or a healthy status. Cross-provider comparisons must account for symbol mapping, market type, quote currency, timestamp semantics, rate limits and regional product differences.
+
+## Release gates
+
+- Discovery produces candidates only; it cannot register or execute them.
+- No automatic installation or execution of discovered code.
+- No private credentials in discovery, test fixtures, logs, telemetry or CI.
+- No broad filesystem, local-network or VST-service access from a provider worker.
+- Network is deny-by-default; allow only reviewed provider HTTPS destinations with redirect, DNS rebinding, IP and peer-address checks enforced below the adapter layer.
+- Linux and Windows each require independent OS-enforced filesystem and network negative tests.
+- Trust state, signing/provenance, revocation and immutable launch identity must be integrated into the trusted supervisor.
+- Explicit owner approval is required after the evidence report; approval is scoped and revocable.
+- PAPER remains the only trading mode throughout this connector work. No orders, transfers, withdrawals or LIVE activation.
