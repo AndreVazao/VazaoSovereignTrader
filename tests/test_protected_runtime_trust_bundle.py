@@ -121,7 +121,8 @@ def test_bridge_rejects_generation_rollback(material):
 def test_bridge_never_reactivates_previously_revoked_key(material):
     leaf_id = material[2]
     material[4].advance(generation=5, revoked_key_ids=[leaf_id])
-    document, signature = _bundle(material, generation=6, revoked=[leaf_id], status="active")
+    document, signature = _bundle(material, generation=6, revoked=[leaf_id], status="retired")
+    document["keys"][0]["status"] = "active"
     with pytest.raises(RuntimeTrustBundleError, match="revoked_key_active"):
         _apply(material, document, signature)
     assert material[4].load()["generation"] == 5
