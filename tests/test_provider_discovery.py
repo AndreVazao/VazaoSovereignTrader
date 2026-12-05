@@ -72,6 +72,26 @@ def test_discovery_maps_only_known_public_metadata_methods(monkeypatch):
     assert "create_order" not in item["supported_public_operations"]
 
 
+def test_discovery_recognizes_native_derivatives_data_methods(monkeypatch):
+    setup_catalogue(monkeypatch)
+
+    class DerivativesExchange(FakeExchange):
+        def describe(self):
+            description = super().describe()
+            description["has"]["fetchFundingRate"] = True
+            description["has"]["fetchOpenInterest"] = True
+            description["has"]["fetchFundingRates"] = "emulated"
+            return description
+
+    monkeypatch.setattr(module.ccxt, "example", DerivativesExchange, raising=False)
+    item = module.discover_ccxt_providers()["candidates"][0]
+
+    assert "funding_rate" in item["supported_public_operations"]
+    assert "open_interest" in item["supported_public_operations"]
+    assert "funding_rates" in item["emulated_operations"]
+    assert "funding_rates" not in item["supported_public_operations"]
+
+
 def test_api_urls_are_reduced_to_safe_https_origins(monkeypatch):
     setup_catalogue(monkeypatch)
     item = module.discover_ccxt_providers()["candidates"][0]
