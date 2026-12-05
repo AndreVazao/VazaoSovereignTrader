@@ -38,6 +38,11 @@ _CREDENTIAL_FIELDS = frozenset({
     "walletaddress", "accountid", "accesstoken", "refreshtoken",
     "clientid", "clientsecret", "passphrase", "twofa",
 })
+_CREDENTIAL_ATTRIBUTES = (
+    "apiKey", "secret", "password", "uid", "token", "privateKey",
+    "walletAddress", "accountId", "accessToken", "refreshToken",
+    "clientId", "clientSecret", "passphrase", "twofa",
+)
 
 
 def _credential_key(value: object) -> str | None:
@@ -93,7 +98,7 @@ def _require_unauthenticated_client(client: object) -> None:
         raise PublicExchangeAdapterError("client_credential_state_unreadable") from None
     if _contains_nonempty_credentials(config):
         raise PublicExchangeAdapterError("authenticated_client_not_allowed")
-    for field in _CREDENTIAL_FIELDS:
+    for field in _CREDENTIAL_ATTRIBUTES:
         try:
             value = getattr(client, field, None)
         except Exception:
