@@ -86,17 +86,22 @@ def _contains_nonempty_credentials(
 
         if isinstance(current, Mapping):
             for key, item in current.items():
+                # Count scalar entries as well as nested containers. Otherwise a
+                # huge flat config can evade the traversal bound without adding
+                # anything to the pending-container stack.
+                inspected += 1
+                if inspected > max_nodes:
+                    return True
                 if _credential_key(key) in _CREDENTIAL_FIELDS and _credential_value_present(item):
                     return True
                 if isinstance(item, containers):
-                    if inspected + len(pending) >= max_nodes:
-                        return True
                     pending.append((item, depth + 1))
         else:
             for item in current:
+                inspected += 1
+                if inspected > max_nodes:
+                    return True
                 if isinstance(item, containers):
-                    if inspected + len(pending) >= max_nodes:
-                        return True
                     pending.append((item, depth + 1))
     return False
 
