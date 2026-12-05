@@ -30,6 +30,9 @@ The provider catalogue is open-ended. Exchanges, brokers, market-data vendors, w
 - Injected CCXT clients are accepted only when credential state can be inspected and is empty. The guard checks common API/account credential names (including login aliases) case-insensitively through nested mappings and sequences, detects cycles, bounds traversal depth/size, and rejects unreadable, oversized or excessively nested configuration. Unknown non-string credential values are treated as present. This is a defensive client-state check, not a substitute for OS isolation or a separate public-only process.
 - Existing runtime authorization is not a third-party code execution approval system. Production untrusted connector execution remains disabled.
 
+- `verify_and_record_runtime_trust_bundle()` now verifies the detached Ed25519 root signature against the persisted POSIX protected generation/revocation state, rejects same-generation mutation and rollback, and atomically records strictly higher generations. It fails closed for missing/corrupt state and accepts a concurrent write only when the persisted generation and revocation set exactly match the verified candidate.
+- This bridge records trust metadata only. It does not provision the root public key, initialize protected state, authorize a connector, bind a verified key to an executable artifact, or launch a worker. Root provisioning must remain independently administrator/OS controlled; Windows has no equivalent protected-state bridge yet.
+
 ## Capability expansion rules
 
 Do not infer that a provider supports a capability merely because a similarly named method exists. Require all of:
