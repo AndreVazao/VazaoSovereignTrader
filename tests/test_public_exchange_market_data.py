@@ -413,3 +413,50 @@ def test_public_adapter_checks_canonical_ccxt_credential_attributes(adapter):
         match="authenticated_client_not_allowed",
     ):
         module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+def test_public_adapter_accepts_empty_cyclic_config_without_recursion(adapter):
+    cyclic = {}
+    cyclic["self"] = cyclic
+    adapter._client.config = cyclic
+    module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+
+def test_public_adapter_rejects_oversized_config_tree(adapter):
+    adapter._client.config = {f"node_{index}": {} for index in range(5000)}
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="authenticated_client_not_allowed",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+
+def test_public_adapter_rejects_login_credential_alias(adapter):
+    adapter._client.config = {"options": {"LOGIN": "account-user"}}
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="authenticated_client_not_allowed",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=adapter._client)
+
+
+def test_public_adapter_rejects_config_mapping_that_raises_during_iteration():
+    from collections.abc import Mapping
+
+    class BrokenMapping(Mapping):
+        def __getitem__(self, key):
+            raise RuntimeError("unreadable")
+
+        def __iter__(self):
+            raise RuntimeError("unreadable")
+
+        def __len__(self):
+            return 1
+
+    class BrokenConfigClient:
+        config = BrokenMapping()
+
+    with pytest.raises(
+        module.PublicExchangeAdapterError,
+        match="client_credential_state_unreadable",
+    ):
+        module.CcxtPublicMarketDataAdapter("binance", client=BrokenConfigClient())
