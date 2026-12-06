@@ -155,6 +155,26 @@ class PosixProtectedTrustStateStore:
         finally:
             os.close(fd)
 
+    def load_root_public_key(self) -> bytes:
+        """Load the fixed administrator-provisioned Ed25519 root key.
+
+        The key is a raw 32-byte public key at runtime-root.ed25519 inside the
+        protected state directory. It is never generated or replaced here.
+        The same owner/mode/link/symlink and stable-read checks as trust state
+        apply. Provisioning and rotation remain administrator responsibilities.
+        """
+        root_path = self.directory / "runtime-root.ed25519"
+        lock_fd = self._locked()
+        try:
+            raw = self._read_regular(root_path, missing_ok=False)
+            assert raw is not None
+            if len(raw) != 32:
+                _fail("protected_trust_state_root_key_size_invalid")
+            return raw
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+
     @staticmethod
     def _decode(raw: bytes) -> dict[str, Any]:
         def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
