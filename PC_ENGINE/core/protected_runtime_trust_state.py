@@ -43,7 +43,10 @@ def _fail(reason: str) -> None:
 def _validate_ids(values: Iterable[str]) -> list[str]:
     if isinstance(values, (str, bytes)):
         _fail("protected_trust_state_revocations_invalid")
-    result = list(values)
+    try:
+        result = list(values)
+    except (TypeError, ValueError):
+        _fail("protected_trust_state_revocations_invalid")
     if any(not isinstance(value, str) or len(value) != 64
            or any(char not in "0123456789abcdef" for char in value)
            for value in result):
