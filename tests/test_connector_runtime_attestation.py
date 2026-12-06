@@ -414,7 +414,7 @@ def test_hashing_rejects_path_replacement_during_read(runtime_tree, monkeypatch)
     monkeypatch.setattr(attestation_module.os, "read", replace_after_read)
     with pytest.raises(
         RuntimeAttestationError,
-        match="runtime_inventory_file_replaced_during_scan",
+        match="runtime_inventory_file_changed_during_scan",
     ):
         attestation_module._hash_file(executable, metadata)
     assert replaced
