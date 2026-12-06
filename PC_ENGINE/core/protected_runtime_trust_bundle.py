@@ -32,8 +32,9 @@ def verify_and_record_runtime_trust_bundle(
 ) -> dict[str, Any]:
     """Verify a bundle against persisted state, then atomically record advancement.
 
-    Same-generation input is idempotent only when the revocation set is exactly
-    identical. Higher generations may only add revocations. Missing/corrupt
+    Same-generation input is idempotent only when the exact canonical bundle digest,
+    generation and revocation set are already persisted. Higher generations may
+    only add revocations. Missing/corrupt
     state, unsupported stores and concurrent conflicting updates fail closed.
     """
     if type(state_store) is not PosixProtectedTrustStateStore:
