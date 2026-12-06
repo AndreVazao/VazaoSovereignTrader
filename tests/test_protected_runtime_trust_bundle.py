@@ -127,7 +127,7 @@ def test_bridge_rejects_same_generation_bundle_mutation(material):
 
 
 def test_bridge_rejects_generation_rollback(material):
-    document, signature = _bundle(material, generation=3)
+    document, signature = _bundle(material, generation=2)
     with pytest.raises(RuntimeTrustBundleError, match="rollback_detected"):
         _apply(material, document, signature)
     assert material[4].load()["generation"] == 3
