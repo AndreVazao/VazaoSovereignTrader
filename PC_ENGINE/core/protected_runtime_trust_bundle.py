@@ -14,6 +14,7 @@ from PC_ENGINE.core.canonical_json import canonicalize_json
 from PC_ENGINE.core.connector_runtime_trust_bundle import (
     RuntimeTrustBundleError,
     verify_runtime_trust_bundle,
+    runtime_trust_key_id,
 )
 from PC_ENGINE.core.protected_runtime_trust_state import (
     PosixProtectedTrustStateStore,
@@ -94,3 +95,35 @@ def verify_and_record_runtime_trust_bundle(
         raise RuntimeTrustBundleError("runtime_trust_bundle_protected_state_conflict") from None
 
     return verified
+
+
+
+def verify_and_record_runtime_trust_bundle_from_protected_root(
+    document: Mapping[str, Any] | bytes | str,
+    detached_signature: Mapping[str, str],
+    *,
+    state_store: PosixProtectedTrustStateStore,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify using the administrator-provisioned root key in protected storage.
+
+    The root key is read from the fixed runtime-root.ed25519 file. This helper
+    never creates, rotates or repairs that key. Missing or unsafe key material
+    fails closed before bundle verification or trust-state advancement.
+    """
+    if type(state_store) is not PosixProtectedTrustStateStore:
+        raise RuntimeTrustBundleError("runtime_trust_bundle_state_store_unsupported")
+    try:
+        root_public_key = state_store.load_root_public_key()
+    except ProtectedTrustStateError:
+        raise RuntimeTrustBundleError(
+            "runtime_trust_bundle_protected_root_key_unavailable"
+        ) from None
+    return verify_and_record_runtime_trust_bundle(
+        document,
+        detached_signature,
+        trusted_root_public_key=root_public_key,
+        expected_root_key_id=runtime_trust_key_id(root_public_key),
+        state_store=state_store,
+        now=now,
+    )
