@@ -6,9 +6,11 @@ an administrator/OS trust boundary; this module never initializes trust state.
 """
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from typing import Any, Mapping
 
+from PC_ENGINE.core.canonical_json import canonicalize_json
 from PC_ENGINE.core.connector_runtime_trust_bundle import (
     RuntimeTrustBundleError,
     verify_runtime_trust_bundle,
@@ -58,9 +60,13 @@ def verify_and_record_runtime_trust_bundle(
     candidate_generation = verified["generation"]
     candidate_revocations = verified["revoked_key_ids"]
     current_revocations = current["revoked_key_ids"]
+    candidate_digest = hashlib.sha256(canonicalize_json(verified)).hexdigest()
 
     if candidate_generation == current["generation"]:
-        if candidate_revocations != current_revocations:
+        if (
+            candidate_revocations != current_revocations
+            or current.get("bundle_sha256") != candidate_digest
+        ):
             raise RuntimeTrustBundleError("runtime_trust_bundle_same_generation_conflict")
         return verified
 
@@ -68,6 +74,7 @@ def verify_and_record_runtime_trust_bundle(
         state_store.advance(
             generation=candidate_generation,
             revoked_key_ids=candidate_revocations,
+            bundle_sha256=candidate_digest,
         )
     except ProtectedTrustStateError:
         # Another process may have committed the exact same verified update.
@@ -80,6 +87,7 @@ def verify_and_record_runtime_trust_bundle(
         if (
             observed["generation"] == candidate_generation
             and observed["revoked_key_ids"] == candidate_revocations
+            and observed.get("bundle_sha256") == candidate_digest
         ):
             return verified
         raise RuntimeTrustBundleError("runtime_trust_bundle_protected_state_conflict") from None
