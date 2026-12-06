@@ -10,6 +10,8 @@ PR #607 contains an Ed25519 runtime-inventory prototype. It can build a determin
 
 The prototype is not a production trust store, package signer, installer integration, or launch gate. The Bubblewrap launcher currently revalidates a RuntimeManifest and relies on a root-owned, non-group/world-writable package tree. It does not call verify_runtime_attestation. ConnectorRegistry is not wired to the Bubblewrap launcher. Third-party connector execution must remain disabled.
 
+The current development branch now adds a signed trust-bundle verifier bridge to POSIX protected state. Protected-state schema v2 stores the SHA-256 identity of the exact canonical trust bundle alongside generation and monotonic revocations; legacy v1 state is readable and is upgraded on its next monotonic write. A same-generation bundle is accepted only when its exact digest is already persisted. This closes same-generation key-policy substitution, but remains a metadata persistence primitive: it does not provision the root key, verify a signed runtime package, authorize a connector, close the verification-to-mount race, or launch a worker. The Bubblewrap launcher and ConnectorRegistry remain deliberately unwired; third-party connector execution remains disabled.
+
 ## Decision 1 — trust anchor and key lifecycle
 
 1. The release signing private key MUST remain outside source control, build artifacts, developer workstations and customer installations. It is held by an offline release authority or HSM-backed signing service with an explicit human release approval.
