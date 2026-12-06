@@ -312,3 +312,13 @@ def test_rejects_invalid_bundle_digest_without_state_mutation(store):
         )
     assert store.path.read_bytes() == before
     assert store.load()["generation"] == 3
+
+
+def test_rejects_null_revocation_collection_as_protected_state_corruption(store):
+    store.initialize()
+    store.path.write_bytes(
+        b'{"bundle_sha256":null,"generation":1,"revoked_key_ids":null,"schema":"vst.protected-trust-state.v2"}'
+    )
+    os.chmod(store.path, 0o600)
+    with pytest.raises(ProtectedTrustStateError, match="revocations_invalid"):
+        store.load()
