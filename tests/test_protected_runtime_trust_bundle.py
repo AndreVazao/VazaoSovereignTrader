@@ -58,7 +58,7 @@ def material(tmp_path):
     store = PosixProtectedTrustStateStore(
         directory / "runtime-trust.json", expected_uid=os.getuid()
     )
-    store.initialize(generation=4)
+    store.initialize(generation=3)
     return root, root_public, leaf_id, document, store
 
 
@@ -100,32 +100,47 @@ def test_bridge_records_higher_signed_generation_and_revocations(material):
 def test_bridge_accepts_identical_same_generation_idempotently(material):
     document, signature = _bundle(material)
     assert _apply(material, document, signature)["generation"] == 4
-    assert material[4].load()["generation"] == 4
+    assert _apply(material, document, signature)["generation"] == 4
+    state = material[4].load()
+    assert state["generation"] == 4
+    assert len(state["bundle_sha256"]) == 64
 
 
-def test_bridge_rejects_same_generation_revocation_mutation(material):
+def test_bridge_rejects_same_generation_bundle_mutation(material):
     leaf_id = material[2]
-    document, signature = _bundle(material, revoked=[leaf_id])
+    original, original_signature = _bundle(material)
+    _apply(material, original, original_signature)
+    changed, changed_signature = _bundle(material, revoked=[leaf_id])
     with pytest.raises(RuntimeTrustBundleError, match="same_generation_conflict"):
-        _apply(material, document, signature)
+        _apply(material, changed, changed_signature)
     assert material[4].load()["revoked_key_ids"] == []
+    
+    # Even a key-record change that preserves generation and revocations is
+    # a different trust policy and must not be accepted as an idempotent retry.
+    changed_keys, _ = _bundle(material)
+    changed_keys["keys"][0]["not_after"] = "2031-01-01T00:00:00Z"
+    changed_keys_signature = sign_runtime_trust_bundle(
+        changed_keys, root_signing_key=material[0]
+    )
+    with pytest.raises(RuntimeTrustBundleError, match="same_generation_conflict"):
+        _apply(material, changed_keys, changed_keys_signature)
 
 
 def test_bridge_rejects_generation_rollback(material):
     document, signature = _bundle(material, generation=3)
     with pytest.raises(RuntimeTrustBundleError, match="rollback_detected"):
         _apply(material, document, signature)
-    assert material[4].load()["generation"] == 4
+    assert material[4].load()["generation"] == 3
 
 
 def test_bridge_never_reactivates_previously_revoked_key(material):
     leaf_id = material[2]
-    material[4].advance(generation=5, revoked_key_ids=[leaf_id])
-    document, signature = _bundle(material, generation=6, revoked=[leaf_id], status="retired")
+    material[4].advance(generation=4, revoked_key_ids=[leaf_id])
+    document, signature = _bundle(material, generation=5, revoked=[leaf_id], status="retired")
     document["keys"][0]["status"] = "active"
     with pytest.raises(RuntimeTrustBundleError, match="revoked_key_active"):
         _apply(material, document, signature)
-    assert material[4].load()["generation"] == 5
+    assert material[4].load()["generation"] == 4
 
 
 def test_bridge_fails_closed_when_state_is_uninitialized(material):
