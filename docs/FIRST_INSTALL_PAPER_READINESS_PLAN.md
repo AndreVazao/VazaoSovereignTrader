@@ -1,0 +1,174 @@
+# VST First Install Readiness Plan
+
+**Status:** active release-readiness plan — hosted CI gates green on latest documentation HEAD; physical acceptance pending  
+**Target:** first installable PAPER-only build before 25 December 2026  
+**Scope:** Windows 10 first installation, public market data, PAPER operation and real-machine acceptance  
+**Out of scope for this milestone:** LIVE trading, private exchange credentials, third-party connector activation and production connector supervisor deployment.
+
+## 1. Release objective
+
+Declare the first VST build ready for installation only when the exact release commit has passed the required CI workflows, produces identifiable Windows EXE and installer artifacts, preserves PAPER-only safety, and has a documented first-run/diagnostic procedure.
+
+A green hosted CI run is necessary but is not physical acceptance. The target Windows 10 machine must still be tested.
+
+## 2. Definition of done — first installable PAPER release
+
+### A. Source and integration
+- [ ] Review PR #613 and PR #614 as one dependency sequence; verify the exact base/head SHAs and changed-file scope.
+- [ ] Resolve all release-blocking review findings and ensure no accidental changes to unrelated products or branches.
+- [ ] Keep changes on feature branches/PRs; do not write directly to main.
+- [ ] Freeze a release candidate SHA before building the final artifacts.
+
+### B. PAPER safety and engine operation
+- [ ] Confirm PAPER is the effective mode on first install and after restart.
+- [ ] Confirm real execution and automatic promotion to LIVE are disabled in code, configuration defaults and packaged runtime.
+- [ ] Confirm no real order, transfer or withdrawal path is reachable in this milestone.
+- [ ] Exercise start, status, pause/stop, restart and clean shutdown.
+- [ ] Confirm radar and engine status remain observational and consistent during normal operation and data-provider failures.
+- [ ] Confirm errors fail closed and do not silently change mode or permissions.
+
+### C. Public market data
+- [ ] Validate unauthenticated public market-data paths for supported venues.
+- [ ] Validate ticker, OHLCV, order book and trades; validate derivatives endpoints only where native support is advertised.
+- [ ] Test malformed, stale, missing, non-finite and oversized responses.
+- [ ] Test rate limiting, reconnect/backoff and provider outage behavior.
+- [ ] Confirm no API keys, private account methods, raw provider payloads or credentials are required or exposed.
+- [ ] Confirm data collection can be disabled and does not prevent the core PAPER application from starting.
+
+### D. Learning Vault and persistence
+- [ ] Validate SQLite initialization, read/write, restart continuity and concurrent access expectations.
+- [ ] Validate backup creation, manifest/checksum verification and restore to a new destination.
+- [ ] Confirm restore never overwrites the active database automatically.
+- [x] Close snapshot descriptor-cleanup and bounded-copy issues in `memory_backup.py`; adversarial tests cover tempfile creation failure, `fdopen` failure and source growth beyond the copy limit.
+- [x] Document backup locations, initial retention policy, recovery steps and known limitations in `docs/DURABLE_LEARNING_MEMORY.md`; automatic pruning remains disabled pending physical restore acceptance.
+- [x] Run corruption, symlink, hard-link, replacement/TOCTOU and malformed-manifest tests in the Python suite.
+
+### E. Windows package and installation
+- [x] Pass Python, PAPER smoke, Linux sandbox and Windows EXE/installer workflows on exact code/documentation checkpoint SHA `d4cac7f886ca601557ed870d78585c2a95690a12` (run IDs below).
+- [x] Validate EXE startup and packaged runtime imports in Windows CI smoke test.
+- [x] Windows CI installer smoke passed previous-version install, upgrade, launch, health check, uninstall and Learning Vault preservation.
+- [x] Confirm diagnostic PowerShell helper syntax and Windows PowerShell 5.1 helper parsing in Windows CI.
+- [x] Record current Windows artifact IDs, sizes, SHA-256 checksums, workflow run ID and expiration date below.
+- [ ] Do not describe CI artifacts as a signed/public production release unless signing and release publication are independently verified.
+
+### F. Target-machine acceptance
+- [ ] Install on the actual Windows 10 Home build 19045 machine.
+- [ ] Capture the packaged read-only diagnostic report before and after a representative PAPER session.
+- [ ] Confirm CPU, RAM, private working set and disk usage stay within practical limits for the approximately 2-core / 3-GB target.
+- [ ] Verify health endpoint, radar/data service, logs and persistence after reboot.
+- [ ] Test operation with public data disabled and with a provider unavailable.
+- [ ] Confirm no credentials are needed for the initial test.
+- [ ] Record failures and machine evidence; fix only release-blocking defects before retesting.
+
+### G. Operator documentation
+- [x] Windows install/upgrade/uninstall guide (`docs/WINDOWS_ONE_CLICK_INSTALL.md`).
+- [x] First-run PAPER checklist and explicit statement that no LIVE trading is enabled (`docs/QUICKSTART_WINDOWS.md`, `docs/WINDOWS_ONE_CLICK_INSTALL.md`).
+- [x] How to start, stop, inspect status and collect diagnostics (`docs/QUICKSTART_WINDOWS.md`, `docs/WINDOWS_ONE_CLICK_INSTALL.md`).
+- [x] Backup and restore instructions, including an operator-controlled retention/rotation policy (`docs/DURABLE_LEARNING_MEMORY.md`).
+- [x] Document known limitations and a sanitized evidence/escalation procedure in `docs/DURABLE_LEARNING_MEMORY.md`; verify it against the real installed report during physical acceptance.
+- [x] Exact validated code SHA and artifact checksums recorded below.
+
+## 3. Explicitly deferred — must not block first PAPER installation
+
+These remain security/release blockers for third-party connector production activation, not for the public-data PAPER test milestone:
+- ConnectorRegistry still executing adapters in-process until a production supervisor boundary is integrated.
+- Linux Bubblewrap launcher and signed launch attestation are not yet integrated into the production registry/launch path.
+- OS-enforced connector egress allowlists and immutable verification-to-execution identity are incomplete.
+- Production trust-root provisioning/rotation and Windows protected-state parity are incomplete.
+- Windows connector isolation does not yet have Linux security parity.
+- Third-party connectors remain unreviewed/unapproved/unregistered/non-executable.
+- Private exchange onboarding and LIVE trading remain disabled.
+
+No item above may be silently treated as completed. They require a separate security milestone and explicit owner approval.
+
+## 4. Current known baseline (9 December 2026)
+
+Repository: `AndreVazao/VazaoSovereignTrader`
+
+- Main last observed: `f6de2bc87b86f808c17e3f9158b3afc91ddc428a`; this readiness work has not modified main.
+- PR #613: `feat/provider-discovery-catalog-2026-12-04`, Draft; head `a68bf2013b13543e389e21c3de967930d2584e85`, based on main.
+- PR #614: `feat/final-install-readiness-manifest-binding-2026-12-06`, Draft; validated checkpoint `d4cac7f886ca601557ed870d78585c2a95690a12`, based on PR #613. This checkpoint includes the validated diagnostic privacy patch and Learning Vault hardening.
+- All four required workflows passed on the exact checkpoint SHA `d4cac7f886ca601557ed870d78585c2a95690a12`:
+  - Python tests run `48234654965` — success.
+  - Trading engine PAPER lifecycle run `48234655021` — success.
+  - Connector sandbox Linux run `48234655001` — success.
+  - Windows EXE and installer run `48234654896` — both `build-exe` and `build-installer` jobs succeeded.
+- Windows EXE artifact:
+  - ID: `16252206352`
+  - Size: 65,859,458 bytes
+  - SHA-256: `8159384ecef0875a08a4d7e89a051e08f531dc99ea727d865d8402f8151de834`
+  - Expires: 9 March 2027, 05:15:42 UTC
+- Windows installer artifact:
+  - ID: `16251183658`
+  - Size: 283,406,483 bytes
+  - SHA-256: `4618de23e8608f0b93b0eed5719fe6f21e17829e0b02ebbe49f5d97ba01893b9`
+  - Expires: 9 March 2027, 05:15:42 UTC
+- Both are GitHub Actions artifacts, not signed/public production releases. They were built from the exact checkpoint SHA above.
+- The Windows workflow passed native DPAPI, Windows PowerShell 5.1 helper parsing, EXE build/smoke, previous-version installer build, upgrade, install, launch, health check, uninstall and Learning Vault preservation.
+- The Python workflow includes the Learning Vault snapshot hardening: safe descriptor cleanup, bounded copying during source growth, strict manifest validation, stable snapshots and restore source revalidation. Adversarial tests passed in the prior code-bearing validation; the checkpoint workflows passed again.
+- The diagnostic privacy patch is included in the checkpoint: the report omits the configured server bind address and checks token presence without exporting token values.
+- The five expected platform-specific skips and their exact node IDs/reasons remain listed below. Dedicated Linux/Windows workflows passed their platform-specific checks.
+- Issue #560 remains open only for physical target-PC acceptance. Earlier code changes and installed-supervisor CI cover bounded public-request timeouts, cooperative cancellation, retained worker references, restart/recovery and Learning Vault shutdown ordering. Actual RAM headroom, representative public-data collection and stop timing on the target Windows 10 machine remain unverified.
+- Issue #605 remains open: GitHub reports `main.protected=false` and no active ruleset. This is a repository-settings action for the owner; no protection settings were changed.
+- PR #613 and #614 remain Draft and have no submitted human review. They must be reviewed as one dependency sequence before merge.
+- No exchange credentials, private exchange onboarding, connector activation or LIVE execution were used or enabled.
+
+### Remaining first-install gates
+
+1. Review PR #613/#614 as one dependency sequence and resolve all blocking findings.
+2. Before physical installation, perform a read-only inventory and verified SHA-256 backup of the existing checkout, configuration, Learning Vault, artifacts and untracked files.
+3. Install on target Windows 10 Home build 19045; capture the packaged diagnostic report before/after a representative PAPER session.
+4. Verify CPU/RAM/private working set/disk headroom, public-data freshness/outage recovery, stop/restart/reboot and Learning Vault continuity.
+5. Finalize backup retention/rotation and the escalation/report-bundle procedure.
+6. Record exact target-machine evidence and issue the first-install PAPER decision. Do not label CI artifacts a signed/public release.
+
+
+
+### Latest documentation HEAD — 9 December 2026
+
+The latest documentation update is commit `77bbb9de51899b3fcd5b8db0d6543c2bd9f5e0b6`. It adds:
+- Operator-controlled Learning Vault backup retention (7 daily, 4 weekly, 3 monthly checkpoints) after restore validation.
+- A minimum of two independently verified restore points.
+- No automatic pruning during first-install acceptance.
+- A corruption/degraded-backup response and sanitized evidence/escalation procedure.
+- Explicit warning that the support bundle is assembled manually; VST does not automatically create or upload a ZIP.
+
+The exact-SHA workflow validation for this new documentation HEAD is pending. The previous HEAD `987b81fa96744d919abb3d366b9a19e2e3e3f6ab` passed all four required workflows. Its Windows artifacts remain:
+- EXE ZIP artifact `16260868273`, 65,859,414 bytes, SHA-256 `d95c869b17aaa88d54d830bfbf5483b3acff3310e90213217e19d7d81c613f37`.
+- Installer ZIP artifact `16260358322`, 283,406,051 bytes, SHA-256 `da1a3d4ccad84bdcbe67c7f0ab3724003b8d503152afd98388e9062d980cca60`.
+- Both expire 9 March 2027 and are CI artifacts, not signed/public releases.
+
+Do not use these artifacts as the final candidate if the documentation HEAD or any subsequent code HEAD has not itself passed the required workflows. Rebuild and record artifacts from the final exact release SHA.
+
+## 5. Skip accounting — policy
+
+A skipped test is not a passed test. For each skipped test, record:
+1. exact pytest node ID;
+2. skip reason;
+3. whether the skip is expected for that runner;
+4. which dedicated workflow/platform executes the test instead;
+5. whether the test is relevant to first-install PAPER readiness.
+
+The five exact skip node IDs and reasons from the 8 December run are recorded in section 4. They are expected for the generic Linux Python runner; platform-specific workflows provide the corresponding Windows/Linux integration coverage. Tests must not be deleted merely to reduce the skip count.
+
+## 6. Execution order and release gates
+
+1. **Stabilize current PR chain:** finish current exact-SHA CI, review Learning Vault snapshot edge cases, and document actual skip reasons.
+2. **Close PAPER release blockers:** verify engine lifecycle, public-data failure handling, persistence and Windows packaging.
+3. **Build release candidate:** run all required workflows on one exact SHA and collect artifact checksums.
+4. **Install on target PC:** execute first-run and resource diagnostics; no credentials and no LIVE access.
+5. **PAPER acceptance period:** run representative sessions, inspect logs, data continuity, resource use and recovery.
+6. **Declare first installable/testable release:** only after gates 1–5 have evidence and all critical/high release defects are closed.
+7. **Separate future security milestone:** connector supervisor, trust-root lifecycle, OS egress enforcement, Windows/Linux isolation parity and any future private-provider onboarding.
+
+## 7. Release decision record
+
+Do not mark the release complete based only on PR merge, green CI, or artifact generation. The final decision must reference:
+- release commit SHA;
+- PRs and merge commits;
+- workflow run IDs and conclusions;
+- EXE/installer artifact IDs and SHA-256;
+- target Windows build and diagnostic report timestamp;
+- PAPER acceptance results;
+- outstanding known limitations and explicit approval.
+

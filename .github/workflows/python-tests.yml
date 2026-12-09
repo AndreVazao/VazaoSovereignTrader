@@ -32,8 +32,8 @@ jobs:
           python-version: '3.11'
       - name: Install dependencies
         run: pip install -r requirements-pc.txt pytest
-      # The full tests tree includes adversarial protected-runtime trust-state coverage.
+      # -ra exposes exact skipped test IDs and reasons in CI logs.
       - name: Run test suite
         env:
           PYTHONPATH: ${{ github.workspace }}
-        run: pytest -q tests
+        run: pytest -q -ra tests
