@@ -19,6 +19,7 @@ except ImportError:  # Windows: backend remains explicitly unavailable.
     fcntl = None  # type: ignore[assignment]
 import json
 import os
+import re
 import secrets
 import stat
 from pathlib import Path
@@ -30,7 +31,9 @@ class ProtectedTrustStateError(RuntimeError):
 
 
 _MAX_STATE_BYTES = 64 * 1024
-_SCHEMA = "vst.protected-trust-state.v1"
+_SCHEMA = "vst.protected-trust-state.v2"
+_LEGACY_SCHEMA = "vst.protected-trust-state.v1"
+_BUNDLE_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _fail(reason: str) -> None:
@@ -40,7 +43,10 @@ def _fail(reason: str) -> None:
 def _validate_ids(values: Iterable[str]) -> list[str]:
     if isinstance(values, (str, bytes)):
         _fail("protected_trust_state_revocations_invalid")
-    result = list(values)
+    try:
+        result = list(values)
+    except (TypeError, ValueError):
+        _fail("protected_trust_state_revocations_invalid")
     if any(not isinstance(value, str) or len(value) != 64
            or any(char not in "0123456789abcdef" for char in value)
            for value in result):
@@ -149,6 +155,26 @@ class PosixProtectedTrustStateStore:
         finally:
             os.close(fd)
 
+    def load_root_public_key(self) -> bytes:
+        """Load the fixed administrator-provisioned Ed25519 root key.
+
+        The key is a raw 32-byte public key at runtime-root.ed25519 inside the
+        protected state directory. It is never generated or replaced here.
+        The same owner/mode/link/symlink and stable-read checks as trust state
+        apply. Provisioning and rotation remain administrator responsibilities.
+        """
+        root_path = self.directory / "runtime-root.ed25519"
+        lock_fd = self._locked()
+        try:
+            raw = self._read_regular(root_path, missing_ok=False)
+            assert raw is not None
+            if len(raw) != 32:
+                _fail("protected_trust_state_root_key_size_invalid")
+            return raw
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+
     @staticmethod
     def _decode(raw: bytes) -> dict[str, Any]:
         def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -164,26 +190,62 @@ class PosixProtectedTrustStateStore:
             raise
         except (UnicodeError, json.JSONDecodeError) as exc:
             raise ProtectedTrustStateError("protected_trust_state_json_invalid") from exc
-        if not isinstance(value, dict) or set(value) != {
-            "generation", "revoked_key_ids", "schema"
-        } or value.get("schema") != _SCHEMA:
+        if not isinstance(value, dict):
+            _fail("protected_trust_state_schema_invalid")
+        schema = value.get("schema")
+        if schema == _LEGACY_SCHEMA:
+            if set(value) != {"generation", "revoked_key_ids", "schema"}:
+                _fail("protected_trust_state_schema_invalid")
+            bundle_sha256 = None
+        elif schema == _SCHEMA:
+            if set(value) != {"bundle_sha256", "generation", "revoked_key_ids", "schema"}:
+                _fail("protected_trust_state_schema_invalid")
+            bundle_sha256 = value.get("bundle_sha256")
+            if bundle_sha256 is not None and (
+                not isinstance(bundle_sha256, str) or not _BUNDLE_DIGEST.fullmatch(bundle_sha256)
+            ):
+                _fail("protected_trust_state_bundle_digest_invalid")
+        else:
             _fail("protected_trust_state_schema_invalid")
         generation = value.get("generation")
         if type(generation) is not int or generation < 1:
             _fail("protected_trust_state_generation_invalid")
         revoked = _validate_ids(value.get("revoked_key_ids", []))
+        canonical_value = {
+            "generation": generation,
+            "revoked_key_ids": revoked,
+            "schema": schema,
+        }
+        if schema == _SCHEMA:
+            canonical_value["bundle_sha256"] = bundle_sha256
         canonical = json.dumps(
-            {"generation": generation, "revoked_key_ids": revoked, "schema": _SCHEMA},
+            canonical_value,
             sort_keys=True, separators=(",", ":"), ensure_ascii=True,
         ).encode("ascii")
         if raw != canonical:
             _fail("protected_trust_state_not_canonical")
-        return {"generation": generation, "revoked_key_ids": revoked, "schema": _SCHEMA}
+        return {
+            "generation": generation,
+            "revoked_key_ids": revoked,
+            "bundle_sha256": bundle_sha256,
+            "schema": _SCHEMA,
+        }
 
     @staticmethod
-    def _encode(generation: int, revoked: list[str]) -> bytes:
+    def _encode(
+        generation: int, revoked: list[str], bundle_sha256: str | None = None
+    ) -> bytes:
+        if bundle_sha256 is not None and (
+            not isinstance(bundle_sha256, str) or not _BUNDLE_DIGEST.fullmatch(bundle_sha256)
+        ):
+            _fail("protected_trust_state_bundle_digest_invalid")
         return json.dumps(
-            {"generation": generation, "revoked_key_ids": revoked, "schema": _SCHEMA},
+            {
+                "bundle_sha256": bundle_sha256,
+                "generation": generation,
+                "revoked_key_ids": revoked,
+                "schema": _SCHEMA,
+            },
             sort_keys=True, separators=(",", ":"), ensure_ascii=True,
         ).encode("ascii")
 
@@ -264,13 +326,17 @@ class PosixProtectedTrustStateStore:
             if existing is not None:
                 _fail("protected_trust_state_already_initialized")
             self._atomic_replace(self._encode(generation, revoked))
-            return {"generation": generation, "revoked_key_ids": revoked, "schema": _SCHEMA}
+            return {
+                "generation": generation, "revoked_key_ids": revoked,
+                "bundle_sha256": None, "schema": _SCHEMA,
+            }
         finally:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)
 
     def advance(self, *, generation: int,
-                revoked_key_ids: Iterable[str]) -> dict[str, Any]:
+                revoked_key_ids: Iterable[str],
+                bundle_sha256: str | None = None) -> dict[str, Any]:
         if type(generation) is not int or generation < 1:
             _fail("protected_trust_state_generation_invalid")
         revoked = _validate_ids(revoked_key_ids)
@@ -283,8 +349,13 @@ class PosixProtectedTrustStateStore:
                 _fail("protected_trust_state_generation_not_increasing")
             if not set(current["revoked_key_ids"]).issubset(revoked):
                 _fail("protected_trust_state_revocation_rollback")
-            self._atomic_replace(self._encode(generation, revoked))
-            return {"generation": generation, "revoked_key_ids": revoked, "schema": _SCHEMA}
+            self._atomic_replace(self._encode(generation, revoked, bundle_sha256))
+            return {
+                "generation": generation,
+                "revoked_key_ids": revoked,
+                "bundle_sha256": bundle_sha256,
+                "schema": _SCHEMA,
+            }
         finally:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)

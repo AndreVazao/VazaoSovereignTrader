@@ -367,3 +367,92 @@ def test_hashing_rejects_concurrent_file_growth_with_bounded_read(
 
     assert requested_sizes == [metadata.st_size, 1]
 
+
+
+def test_hashing_rejects_path_replacement_before_open(runtime_tree, monkeypatch):
+    _, executable = runtime_tree
+    original_open = os.open
+    replaced = False
+
+    def replace_before_open(path, flags, *args, **kwargs):
+        nonlocal replaced
+        if os.fspath(path) == os.fspath(executable) and not replaced:
+            replacement = executable.with_name("replacement")
+            replacement.write_bytes(b"attacker-controlled-runtime")
+            replacement.chmod(0o700)
+            os.replace(replacement, executable)
+            replaced = True
+        return original_open(path, flags, *args, **kwargs)
+
+    metadata = executable.lstat()
+    monkeypatch.setattr(attestation_module.os, "open", replace_before_open)
+    with pytest.raises(
+        RuntimeAttestationError,
+        match="runtime_inventory_file_changed_during_scan",
+    ):
+        attestation_module._hash_file(executable, metadata)
+    assert replaced
+
+
+def test_hashing_rejects_path_replacement_during_read(runtime_tree, monkeypatch):
+    _, executable = runtime_tree
+    metadata = executable.lstat()
+    original_read = os.read
+    replaced = False
+
+    def replace_after_read(descriptor, size):
+        nonlocal replaced
+        result = original_read(descriptor, size)
+        if not replaced and result:
+            replacement = executable.with_name("replacement")
+            replacement.write_bytes(b"replacement-after-open")
+            replacement.chmod(0o700)
+            os.replace(replacement, executable)
+            replaced = True
+        return result
+
+    monkeypatch.setattr(attestation_module.os, "read", replace_after_read)
+    with pytest.raises(
+        RuntimeAttestationError,
+        match="runtime_inventory_file_changed_during_scan",
+    ):
+        attestation_module._hash_file(executable, metadata)
+    assert replaced
+
+
+def test_inventory_rejects_runtime_directory_replacement_after_scan(
+    runtime_tree, signing_material, monkeypatch
+):
+    root, executable = runtime_tree
+    private, public, _ = signing_material
+    inventory = build_runtime_inventory(root, executable_relative_path="bin/python")
+    envelope = create_runtime_attestation(inventory, signing_key=private)
+    trust = {runtime_key_id(public): public}
+    original_hash = attestation_module._hash_file
+    replaced = False
+
+    def replace_directory_after_hash(path, before):
+        nonlocal replaced
+        result = original_hash(path, before)
+        if not replaced:
+            directory = root / "lib"
+            moved = root / "lib-original"
+            os.replace(directory, moved)
+            directory.mkdir(mode=0o700)
+            (directory / "injected.so").write_bytes(b"replacement")
+            (directory / "injected.so").chmod(0o600)
+            replaced = True
+        return result
+
+    monkeypatch.setattr(attestation_module, "_hash_file", replace_directory_after_hash)
+    with pytest.raises(
+        RuntimeAttestationError,
+        match="runtime_inventory_directory_changed_during_scan",
+    ):
+        verify_runtime_attestation(
+            envelope,
+            root,
+            executable_relative_path="bin/python",
+            trusted_public_keys=trust,
+        )
+    assert replaced

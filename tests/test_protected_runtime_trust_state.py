@@ -283,3 +283,42 @@ def test_rejects_state_filename_reserved_for_lock_namespace(tmp_path):
             tmp_path / "trust-state.json.lock",
             expected_uid=os.getuid(),
         )
+
+
+def test_legacy_state_migrates_on_next_monotonic_advance(store):
+    legacy = (
+        b'{"generation":3,"revoked_key_ids":[],"schema":"vst.protected-trust-state.v1"}'
+    )
+    store.path.write_bytes(legacy)
+    os.chmod(store.path, 0o600)
+    loaded = store.load()
+    assert loaded["generation"] == 3
+    assert loaded["bundle_sha256"] is None
+
+    digest = "a" * 64
+    updated = store.advance(
+        generation=4, revoked_key_ids=[], bundle_sha256=digest
+    )
+    assert updated["bundle_sha256"] == digest
+    assert store.load()["bundle_sha256"] == digest
+
+
+def test_rejects_invalid_bundle_digest_without_state_mutation(store):
+    store.initialize(generation=3)
+    before = store.path.read_bytes()
+    with pytest.raises(ProtectedTrustStateError, match="bundle_digest_invalid"):
+        store.advance(
+            generation=4, revoked_key_ids=[], bundle_sha256="not-a-sha256"
+        )
+    assert store.path.read_bytes() == before
+    assert store.load()["generation"] == 3
+
+
+def test_rejects_null_revocation_collection_as_protected_state_corruption(store):
+    store.initialize()
+    store.path.write_bytes(
+        b'{"bundle_sha256":null,"generation":1,"revoked_key_ids":null,"schema":"vst.protected-trust-state.v2"}'
+    )
+    os.chmod(store.path, 0o600)
+    with pytest.raises(ProtectedTrustStateError, match="revocations_invalid"):
+        store.load()
