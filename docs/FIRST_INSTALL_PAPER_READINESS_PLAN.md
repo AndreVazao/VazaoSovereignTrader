@@ -172,3 +172,41 @@ Do not mark the release complete based only on PR merge, green CI, or artifact g
 - PAPER acceptance results;
 - outstanding known limitations and explicit approval.
 
+
+
+## 7. Authoritative post-integration checkpoint — 9 December 2026, 14:01 UTC
+
+This section supersedes the earlier PR/main status snapshots in Section 4. Historical SHA and artifact records above remain historical evidence only.
+
+- PR #613 was squash-merged into `main` as `5b30180c3b6049c95ca20f6e7ec694a319f9f61b`.
+- PR #614 was subsequently squash-merged into `main` as `f3bafde4c4fdb538e3aa639937153e17e2a9553e`.
+- The current `main` HEAD is `f3bafde4c4fdb538e3aa639937153e17e2a9553e`.
+- PR #614 merge was performed only after the exact PR head `3d52b5c3ce743b39169eb86aedea4f820b698f5f` passed the required hosted checks:
+  - Python tests run `48302148495` — success.
+  - PAPER lifecycle and safety run `48302126122` — success.
+  - Connector sandbox Linux run `48302148401` — success.
+  - Windows EXE workflow run `48302148699` — success; both `build-exe` and `build-installer` jobs passed.
+- Windows EXE artifact from that exact PR head:
+  - ID: `16284812193`
+  - Size: 65,858,255 bytes
+  - SHA-256: `6903bef99e5e2bb521e2882fbcdbf7e2faae2acf5fb1d5adb9a68870d46b1d78`
+  - Expires: 9 March 2027, 12:29:41 UTC.
+- Windows installer artifact from that exact PR head:
+  - ID: `16283963475`
+  - Size: 283,405,933 bytes
+  - SHA-256: `655a0e49919ab34b93f182f466d7e0f8234b4e70e5b42baf527da91b2e4cf83d`
+  - Expires: 9 March 2027, 12:29:41 UTC.
+- These are GitHub Actions CI artifacts, not signed/public production releases. They were built and tested from PR head `3d52b5c3...`; they are not yet artifacts built from the merged main SHA. Rebuild on the exact final release SHA before distribution.
+- The owner explicitly approved the security review/integration of PRs #613 and #614. GitHub contains no formal independent review submission on PR #614; owner authorization is not represented as an independent reviewer approval.
+- The private-use product intent is documented in `docs/PRODUCT_INTENT_PRIVATE_USE.md`. VST remains primarily for the owner and family; no marketplace/commercial distribution is authorised.
+- The repository's post-merge push workflow runs have not yet been confirmed by this checkpoint. Verify current `main` CI before declaring the merged SHA green.
+- Physical Windows 10 Home build 19045 acceptance remains outstanding. Hosted CI does not prove target-PC RAM headroom, real public-data operation, reboot continuity or physical Learning Vault recovery.
+
+### Remaining first-install gates after PR integration
+
+1. Confirm all required workflows on merged `main` SHA `f3bafde4...`; build fresh EXE/installer artifacts from that exact SHA.
+2. Before physical installation, perform a read-only inventory and verified SHA-256 backup of the existing checkout, configuration, Learning Vault, artifacts and untracked files.
+3. Install on target Windows 10 Home build 19045; capture the packaged diagnostic report before and after a representative PAPER session.
+4. Verify CPU/RAM/private working set/disk headroom, public-data freshness/outage recovery, stop/restart/reboot and Learning Vault continuity.
+5. Verify the backup/restore runbook against the actual installed environment. Keep automatic pruning disabled until a physical restore drill succeeds.
+6. Record exact target-machine evidence and issue the first-install PAPER decision. Do not label CI artifacts a signed/public release.
