@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -16,6 +17,119 @@ from pathlib import Path
 
 _REQUIRED_TABLES = {"learning_records", "learning_events"}
 _MANIFEST_SCHEMA_VERSION = 1
+
+_MAX_MANIFEST_BYTES = 64 * 1024
+
+
+def _manifest_object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    payload: dict[str, object] = {}
+    for key, value in pairs:
+        if key in payload:
+            raise ValueError("backup_manifest_duplicate_key")
+        payload[key] = value
+    return payload
+
+
+def _stable_snapshot(path: Path, *, max_bytes: int | None = None) -> tuple[Path, int, str]:
+    """Copy one regular, single-link file from a stable descriptor into a private snapshot."""
+    try:
+        before_path = path.lstat()
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        raise OSError("backup_file_unavailable") from exc
+    if path.is_symlink() or not path.is_file() or before_path.st_nlink != 1:
+        raise OSError("backup_file_not_regular_single_link")
+
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    source_fd = os.open(path, flags)
+    descriptor: int | None = None
+    snapshot: Path | None = None
+    try:
+        opened = os.fstat(source_fd)
+        if max_bytes is not None and opened.st_size > max_bytes:
+            raise OSError("backup_file_exceeds_snapshot_limit")
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_nlink != 1
+            or (opened.st_dev, opened.st_ino) != (before_path.st_dev, before_path.st_ino)
+        ):
+            raise OSError("backup_file_identity_changed")
+
+        descriptor, temporary_name = tempfile.mkstemp(prefix=".vst-verified-snapshot-")
+        snapshot = Path(temporary_name)
+        digest = hashlib.sha256()
+        copied = 0
+        target_stream = os.fdopen(descriptor, "wb")
+        descriptor = None  # Ownership transferred to target_stream.
+        with target_stream as target:
+            while True:
+                chunk = os.read(source_fd, 1024 * 1024)
+                if not chunk:
+                    break
+                if max_bytes is not None and copied + len(chunk) > max_bytes:
+                    raise OSError("backup_file_exceeds_snapshot_limit")
+                target.write(chunk)
+                digest.update(chunk)
+                copied += len(chunk)
+            target.flush()
+            os.fsync(target.fileno())
+        after = os.fstat(source_fd)
+        stable_fields_before = (
+            opened.st_dev, opened.st_ino, opened.st_size,
+            getattr(opened, "st_mtime_ns", int(opened.st_mtime * 1_000_000_000)),
+            getattr(opened, "st_ctime_ns", int(opened.st_ctime * 1_000_000_000)),
+            opened.st_nlink,
+        )
+        stable_fields_after = (
+            after.st_dev, after.st_ino, after.st_size,
+            getattr(after, "st_mtime_ns", int(after.st_mtime * 1_000_000_000)),
+            getattr(after, "st_ctime_ns", int(after.st_ctime * 1_000_000_000)),
+            after.st_nlink,
+        )
+        if stable_fields_before != stable_fields_after or copied != after.st_size:
+            raise OSError("backup_file_changed_during_snapshot")
+        return snapshot, copied, digest.hexdigest()
+    except Exception:
+        if snapshot is not None:
+            snapshot.unlink(missing_ok=True)
+        raise
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        os.close(source_fd)
+
+
+def _read_manifest_secure(path: Path) -> dict[str, object]:
+    snapshot, size, _ = _stable_snapshot(path, max_bytes=_MAX_MANIFEST_BYTES)
+    try:
+        if size > _MAX_MANIFEST_BYTES:
+            raise ValueError("backup_manifest_too_large")
+        payload = json.loads(
+            snapshot.read_text(encoding="utf-8"), object_pairs_hook=_manifest_object_without_duplicates
+        )
+    finally:
+        snapshot.unlink(missing_ok=True)
+    if not isinstance(payload, dict):
+        raise ValueError("backup_manifest_invalid")
+    if (
+        set(payload) != {"schema_version", "backup_filename", "size_bytes", "sha256", "created_at_unix"}
+        or type(payload.get("schema_version")) is not int
+        or payload.get("schema_version") != _MANIFEST_SCHEMA_VERSION
+        or payload.get("backup_filename") != path.name.removesuffix(".manifest.json")
+        or type(payload.get("size_bytes")) is not int
+        or payload["size_bytes"] < 0
+        or type(payload.get("created_at_unix")) is not int
+        or payload["created_at_unix"] < 0
+        or not isinstance(payload.get("sha256"), str)
+        or len(payload["sha256"]) != 64
+        or any(ch not in "0123456789abcdef" for ch in payload["sha256"])
+    ):
+        raise ValueError("backup_manifest_invalid")
+    return payload
+
 
 
 def _manifest_path(backup: Path) -> Path:
@@ -133,121 +247,106 @@ def backup_learning_memory(
 
 
 def verify_learning_memory_backup(path: str | Path) -> dict[str, object]:
-    """Read-only verification of a backup without modifying or restoring it.
-
-    A missing file is reported as missing; malformed, incomplete, or unreadable
-    databases are reported as degraded. This is a diagnostic result only and
-    must never be interpreted as permission to overwrite or auto-restore a live
-    learning database.
-    """
+    """Verify a stable private snapshot; never inspect a path that can change mid-check."""
     backup = Path(path).expanduser()
     result: dict[str, object] = {
-        "status": "missing",
-        "path": str(backup),
-        "integrity": None,
-        "learning_records": None,
-        "learning_events": None,
-        "checksum": None,
-        "manifest_status": "missing",
-        "reason": "backup_not_found",
+        "status": "missing", "path": str(backup), "integrity": None,
+        "learning_records": None, "learning_events": None, "checksum": None,
+        "manifest_status": "missing", "reason": "backup_not_found",
     }
-    if not backup.exists() or not backup.is_file():
+    try:
+        snapshot, actual_size, actual_hash = _stable_snapshot(backup)
+    except FileNotFoundError:
+        return result
+    except OSError as exc:
+        result.update(status="degraded", reason=f"backup_unreadable:{type(exc).__name__}")
         return result
 
-    result["status"] = "degraded"
-    result["reason"] = "backup_not_verified"
+    result.update(status="degraded", reason="backup_not_verified", checksum=actual_hash)
     manifest_path = _manifest_path(backup)
-    if manifest_path.is_file():
+    try:
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if (not isinstance(manifest, dict)
-                    or manifest.get("schema_version") != _MANIFEST_SCHEMA_VERSION
-                    or manifest.get("backup_filename") != backup.name
-                    or not isinstance(manifest.get("size_bytes"), int)
-                    or not isinstance(manifest.get("sha256"), str)):
-                result["manifest_status"] = "invalid"
-                result["reason"] = "backup_manifest_invalid"
-                return result
-            actual_size = backup.stat().st_size
-            actual_hash = _sha256_file(backup)
+            manifest = _read_manifest_secure(manifest_path)
+        except FileNotFoundError:
+            result["manifest_status"] = "legacy_unverified"
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+            result.update(manifest_status="invalid", reason="backup_manifest_invalid")
+            return result
+        else:
             if manifest["size_bytes"] != actual_size or manifest["sha256"] != actual_hash:
-                result["manifest_status"] = "mismatch"
-                result["checksum"] = actual_hash
-                result["reason"] = "backup_checksum_mismatch"
+                result.update(manifest_status="mismatch", reason="backup_checksum_mismatch")
                 return result
             result["manifest_status"] = "verified"
-            result["checksum"] = actual_hash
-        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
-            result["manifest_status"] = "invalid"
-            result["reason"] = "backup_manifest_invalid"
-            return result
-    else:
-        result["manifest_status"] = "legacy_unverified"
-    connection: sqlite3.Connection | None = None
-    try:
-        # mode=ro prevents diagnostics from creating or modifying the database.
-        connection = sqlite3.connect(
-            f"{backup.resolve().as_uri()}?mode=ro", uri=True, timeout=5.0
-        )
-        integrity_row = connection.execute("PRAGMA integrity_check").fetchone()
-        integrity = integrity_row[0] if integrity_row else "no_integrity_result"
-        result["integrity"] = integrity
-        if integrity != "ok":
-            result["reason"] = "backup_integrity_check_failed"
-            return result
 
-        tables = {
-            row[0]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            ).fetchall()
-        }
-        if not _REQUIRED_TABLES.issubset(tables):
-            result["reason"] = "backup_schema_incomplete"
+        connection: sqlite3.Connection | None = None
+        try:
+            connection = sqlite3.connect(
+                f"{snapshot.resolve().as_uri()}?mode=ro", uri=True, timeout=5.0
+            )
+            integrity_row = connection.execute("PRAGMA integrity_check").fetchone()
+            integrity = integrity_row[0] if integrity_row else "no_integrity_result"
+            result["integrity"] = integrity
+            if integrity != "ok":
+                result["reason"] = "backup_integrity_check_failed"
+                return result
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if not _REQUIRED_TABLES.issubset(tables):
+                result["reason"] = "backup_schema_incomplete"
+                return result
+            result["learning_records"] = int(
+                connection.execute("SELECT COUNT(*) FROM learning_records").fetchone()[0]
+            )
+            result["learning_events"] = int(
+                connection.execute("SELECT COUNT(*) FROM learning_events").fetchone()[0]
+            )
+            result.update(status="healthy", reason=None)
             return result
-
-        result["learning_records"] = int(
-            connection.execute("SELECT COUNT(*) FROM learning_records").fetchone()[0]
-        )
-        result["learning_events"] = int(
-            connection.execute("SELECT COUNT(*) FROM learning_events").fetchone()[0]
-        )
-        result["status"] = "healthy"
-        result["reason"] = None
-        return result
-    except (OSError, sqlite3.DatabaseError, ValueError) as exc:
-        result["reason"] = f"backup_unreadable:{type(exc).__name__}"
-        return result
+        except (OSError, sqlite3.DatabaseError, ValueError) as exc:
+            result["reason"] = f"backup_unreadable:{type(exc).__name__}"
+            return result
+        finally:
+            if connection is not None:
+                connection.close()
     finally:
-        if connection is not None:
-            connection.close()
+        snapshot.unlink(missing_ok=True)
 
 
 def restore_learning_memory_backup(
     backup_path: str | Path,
     destination_path: str | Path,
 ) -> Path:
-    """Restore a verified backup to a NEW database path only.
-
-    This is an explicit, offline recovery primitive: it never overwrites an
-    existing destination and never replaces a live database automatically.
-    The caller is responsible for choosing a separate disposable/recovery path
-    and reviewing the result before any operational cutover.
-    """
+    """Restore a verified, stable backup snapshot to a new path only."""
     backup = Path(backup_path).expanduser()
     destination = Path(destination_path).expanduser()
+    if backup.resolve() == destination.resolve():
+        raise ValueError("restore_destination_must_differ_from_backup")
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("restore_destination_already_exists")
+
     verification = verify_learning_memory_backup(backup)
     if verification["status"] != "healthy":
         reason = verification.get("reason") or "backup_not_verified"
         raise sqlite3.DatabaseError(f"learning_memory_restore_source_not_healthy:{reason}")
-    if backup.resolve() == destination.resolve():
-        raise ValueError("restore_destination_must_differ_from_backup")
-    if destination.exists():
-        raise FileExistsError("restore_destination_already_exists")
 
-    # Reuse the atomic, no-overwrite SQLite snapshot path only after the
-    # independent read-only verifier has accepted the backup.
-    return backup_learning_memory(backup, destination)
+    # Take a second stable snapshot and verify its exact bytes before SQLite opens it.
+    snapshot, actual_size, actual_hash = _stable_snapshot(backup)
+    try:
+        manifest_path = _manifest_path(backup)
+        if actual_hash != verification["checksum"]:
+            raise sqlite3.DatabaseError("learning_memory_restore_source_changed")
+        if verification["manifest_status"] == "verified":
+            manifest = _read_manifest_secure(manifest_path)
+            if manifest["size_bytes"] != actual_size or manifest["sha256"] != actual_hash:
+                raise sqlite3.DatabaseError("learning_memory_restore_source_changed")
+        elif verification["manifest_status"] != "legacy_unverified":
+            raise sqlite3.DatabaseError("learning_memory_restore_manifest_not_trusted")
+        return backup_learning_memory(snapshot, destination)
+    finally:
+        snapshot.unlink(missing_ok=True)
 
 
 def _operator_cli(argv: list[str] | None = None) -> int:

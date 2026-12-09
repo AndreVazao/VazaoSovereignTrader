@@ -41,6 +41,7 @@ Source: "build\docs\PUBLIC_MARKET_DATA_SERVICE.md"; DestDir: "{app}\docs"; Flags
 Source: "build\docs\SYNCHRONIZED_L2_RESEARCH.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "build\scripts\ensure_windows_token.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "build\scripts\stop_market_data_service.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "build\scripts\diagnose_installed_windows.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [Dirs]
 Name: "{app}\config"

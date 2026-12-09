@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -332,3 +333,184 @@ def test_operator_cli_returns_nonzero_for_corrupt_backup(tmp_path):
     result = _run_backup_cli("verify", "--backup", str(corrupt))
     assert result.returncode == 2
     assert json.loads(result.stdout)["status"] == "degraded"
+
+
+
+def test_backup_verification_rejects_symlinked_backup_and_manifest(tmp_path):
+    source = tmp_path / "learning.sqlite3"
+    backup = tmp_path / "backup.sqlite3"
+    with SQLiteLearningMemory(source) as memory:
+        memory.put(key="safe.record", value={"ok": True}, department="test", provenance="test")
+    backup_learning_memory(source, backup)
+
+    backup_link = tmp_path / "backup-link.sqlite3"
+    try:
+        backup_link.symlink_to(backup)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlink creation is not available on this platform")
+    result = verify_learning_memory_backup(backup_link)
+    assert result["status"] == "degraded"
+    assert result["reason"] == "backup_unreadable:OSError"
+
+    manifest = backup.with_name(backup.name + ".manifest.json")
+    saved_manifest = tmp_path / "saved-manifest.json"
+    manifest.rename(saved_manifest)
+    try:
+        manifest.symlink_to(saved_manifest)
+        result = verify_learning_memory_backup(backup)
+        assert result["status"] == "degraded"
+        assert result["manifest_status"] == "invalid"
+        assert result["reason"] == "backup_manifest_invalid"
+    finally:
+        manifest.unlink(missing_ok=True)
+        saved_manifest.rename(manifest)
+
+
+def test_backup_verification_rejects_hardlinked_backup(tmp_path):
+    source = tmp_path / "learning.sqlite3"
+    backup = tmp_path / "backup.sqlite3"
+    alias = tmp_path / "backup-alias.sqlite3"
+    with SQLiteLearningMemory(source) as memory:
+        memory.put(key="safe.record", value={"ok": True}, department="test", provenance="test")
+    backup_learning_memory(source, backup)
+    try:
+        os.link(backup, alias)
+    except OSError:
+        pytest.skip("hard links are not available on this platform")
+
+    result = verify_learning_memory_backup(backup)
+    assert result["status"] == "degraded"
+    assert result["reason"] == "backup_unreadable:OSError"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("schema_version", True),
+        ("size_bytes", True),
+        ("created_at_unix", True),
+        ("size_bytes", -1),
+        ("created_at_unix", -1),
+        ("sha256", "z" * 64),
+        ("sha256", "0" * 63),
+    ],
+)
+def test_backup_verification_rejects_strict_manifest_type_and_value_errors(
+    tmp_path, field, value
+):
+    source = tmp_path / "learning.sqlite3"
+    backup = tmp_path / "backup.sqlite3"
+    with SQLiteLearningMemory(source) as memory:
+        memory.put(key="strict.manifest", value={"ok": True}, department="test", provenance="test")
+    backup_learning_memory(source, backup)
+
+    manifest_path = backup.with_name(backup.name + ".manifest.json")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload[field] = value
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = verify_learning_memory_backup(backup)
+    assert result["status"] == "degraded"
+    assert result["manifest_status"] == "invalid"
+    assert result["reason"] == "backup_manifest_invalid"
+
+
+
+def test_backup_verification_rejects_duplicate_manifest_keys(tmp_path):
+    source = tmp_path / "learning.sqlite3"
+    backup = tmp_path / "backup.sqlite3"
+    with SQLiteLearningMemory(source) as memory:
+        memory.put(key="duplicate.manifest", value={"ok": True}, department="test", provenance="test")
+    backup_learning_memory(source, backup)
+
+    manifest_path = backup.with_name(backup.name + ".manifest.json")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_path.write_text(
+        json.dumps(payload)[:-1] + ',"schema_version":1}',
+        encoding="utf-8",
+    )
+    result = verify_learning_memory_backup(backup)
+    assert result["status"] == "degraded"
+    assert result["manifest_status"] == "invalid"
+    assert result["reason"] == "backup_manifest_invalid"
+
+
+
+def test_stable_snapshot_closes_source_descriptor_when_tempfile_creation_fails(
+    tmp_path, monkeypatch
+):
+    from PC_ENGINE.learning import memory_backup as backup_module
+
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"snapshot")
+    original_open = os.open
+    opened_descriptors = []
+
+    def tracking_open(*args, **kwargs):
+        descriptor = original_open(*args, **kwargs)
+        opened_descriptors.append(descriptor)
+        return descriptor
+
+    def fail_mkstemp(*args, **kwargs):
+        raise OSError("simulated_snapshot_tempfile_failure")
+
+    monkeypatch.setattr(backup_module.os, "open", tracking_open)
+    monkeypatch.setattr(backup_module.tempfile, "mkstemp", fail_mkstemp)
+
+    with pytest.raises(OSError, match="simulated_snapshot_tempfile_failure"):
+        backup_module._stable_snapshot(source)
+
+    assert len(opened_descriptors) == 1
+    with pytest.raises(OSError):
+        os.fstat(opened_descriptors[0])
+
+
+def test_stable_snapshot_enforces_manifest_limit_during_copy(tmp_path, monkeypatch):
+    from PC_ENGINE.learning import memory_backup as backup_module
+
+    source = tmp_path / "manifest.json"
+    source.write_bytes(b"small")
+    original_read = os.read
+    calls = 0
+
+    def oversized_read(descriptor, size):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return b"x" * 32
+        return original_read(descriptor, size)
+
+    monkeypatch.setattr(backup_module.os, "read", oversized_read)
+    with pytest.raises(OSError, match="backup_file_exceeds_snapshot_limit"):
+        backup_module._stable_snapshot(source, max_bytes=8)
+
+    assert list(tmp_path.glob(".vst-verified-snapshot-*")) == []
+
+
+
+def test_stable_snapshot_closes_temp_descriptor_when_fdopen_fails(tmp_path, monkeypatch):
+    from PC_ENGINE.learning import memory_backup as backup_module
+
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"snapshot")
+    original_mkstemp = backup_module.tempfile.mkstemp
+    created = {}
+
+    def tracking_mkstemp(*args, **kwargs):
+        descriptor, name = original_mkstemp(*args, **kwargs)
+        created["descriptor"] = descriptor
+        created["path"] = name
+        return descriptor, name
+
+    def fail_fdopen(*args, **kwargs):
+        raise OSError("simulated_fdopen_failure")
+
+    monkeypatch.setattr(backup_module.tempfile, "mkstemp", tracking_mkstemp)
+    monkeypatch.setattr(backup_module.os, "fdopen", fail_fdopen)
+
+    with pytest.raises(OSError, match="simulated_fdopen_failure"):
+        backup_module._stable_snapshot(source)
+
+    with pytest.raises(OSError):
+        os.fstat(created["descriptor"])
+    assert not os.path.exists(created["path"])

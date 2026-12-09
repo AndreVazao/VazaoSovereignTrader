@@ -97,6 +97,18 @@ After the bounded test succeeds, the collector can be started manually without `
 
 `scripts/install_windows_autostart.ps1` applies only to a source checkout with its Python virtual environment and local configuration. It creates two Windows startup tasks. Run it only after successful local validation and an explicit operator decision. It is not included in or invoked by the packaged installer.
 
+## Installed diagnostic report (read-only)
+
+After installation, run the diagnostic helper from PowerShell:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\\VazaoSovereignTrader\\scripts\\diagnose_installed_windows.ps1"
+```
+
+The helper does not start or stop services and does not change configuration. It records Windows build, CPU/RAM/free disk, installed executable versions and SHA-256 hashes, VST process memory, PAPER safety flags, local `/health` reachability and sanitized collector/bootstrap health summaries. The report is written under `%LOCALAPPDATA%\\VazaoSovereignTraderData\\diagnostics`.
+
+It deliberately excludes hostname, Windows username, API tokens, exchange credentials and configuration secrets. Review the report before sharing it. A report cannot replace the physical acceptance test or prove that a service is safe to use when its health endpoint is unavailable.
+
 ## Updating and uninstalling
 
 A newer installer can be installed over the same application location. Existing `config.local.json` and user data are preserved. Uninstall removes application binaries and cleans up legacy VST scheduled tasks left by older installer versions; it does not delete the separate learning vault.

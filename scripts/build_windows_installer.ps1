@@ -56,8 +56,25 @@ Copy-Item "README.md" (Join-Path $build "README.md")
 Copy-Item "docs\WINDOWS_ONE_CLICK_INSTALL.md" (Join-Path $build "docs\WINDOWS_ONE_CLICK_INSTALL.md")
 Copy-Item "docs\PUBLIC_MARKET_DATA_SERVICE.md" (Join-Path $build "docs\PUBLIC_MARKET_DATA_SERVICE.md")
 Copy-Item "docs\SYNCHRONIZED_L2_RESEARCH.md" (Join-Path $build "docs\SYNCHRONIZED_L2_RESEARCH.md")
+$diagnosticScript = Join-Path $repo "scripts\diagnose_installed_windows.ps1"
+if (-not (Test-Path -LiteralPath $diagnosticScript -PathType Leaf)) {
+    throw "Installed Windows diagnostic helper is missing."
+}
+$parseTokens = $null
+$parseErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(
+    $diagnosticScript,
+    [ref]$parseTokens,
+    [ref]$parseErrors
+) | Out-Null
+if ($parseErrors.Count -gt 0) {
+    $details = ($parseErrors | ForEach-Object { $_.Message }) -join "; "
+    throw "Installed Windows diagnostic helper has PowerShell syntax errors: $details"
+}
+
 Copy-Item "scripts\ensure_windows_token.ps1" (Join-Path $build "scripts\ensure_windows_token.ps1")
 Copy-Item "scripts\stop_market_data_service.ps1" (Join-Path $build "scripts\stop_market_data_service.ps1")
+Copy-Item "scripts\diagnose_installed_windows.ps1" (Join-Path $build "scripts\diagnose_installed_windows.ps1")
 
 $iss = Join-Path $repo "installer\VazaoSovereignTrader.iss"
 $iscc = $null
