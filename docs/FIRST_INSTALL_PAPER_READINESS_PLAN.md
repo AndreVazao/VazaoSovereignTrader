@@ -210,3 +210,57 @@ This section supersedes the earlier PR/main status snapshots in Section 4. Histo
 4. Verify CPU/RAM/private working set/disk headroom, public-data freshness/outage recovery, stop/restart/reboot and Learning Vault continuity.
 5. Verify the backup/restore runbook against the actual installed environment. Keep automatic pruning disabled until a physical restore drill succeeds.
 6. Record exact target-machine evidence and issue the first-install PAPER decision. Do not label CI artifacts a signed/public release.
+
+## 8. Authoritative checkpoint — 10 December 2026, 07:05 UTC
+
+This section supersedes all earlier status snapshots in this document. Earlier sections remain as historical records where explicitly dated; their old PR states, SHAs and artifact references must not be used as current release status.
+
+### Repository and integration state
+
+- Current `main`: `bb577a4797da564bfd1ee39cf67c375ab8fb6fe7`.
+- PR #613 was merged as `5b30180c3b6049c95ca20f6e7ec694a319f9f61b`.
+- PR #614 was merged as `f3bafde4c4fdb538e3aa639937153e17e2a9553e`.
+- PR #615 (documentation-only readiness update) was merged as `bb577a4797da564bfd1ee39cf67c375ab8fb6fe7`.
+- A fresh GitHub query on this checkpoint found no open pull requests.
+- The latest commit is documentation-only. The latest code-bearing commit remains `f3bafde4c4fdb538e3aa639937153e17e2a9553e`.
+- The five existing platform-specific pytest skips remain intentional; do not delete them to reduce the skip count.
+
+### Exact hosted CI evidence for the code-bearing commit
+
+All four required push workflows completed successfully on `f3bafde4c4fdb538e3aa639937153e17e2a9553e`:
+
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 48318821813 | success |
+| Trading engine PAPER smoke | 48318821060 | success |
+| Connector sandbox Linux | 48318820969 | success |
+| Windows EXE | 48318820899 | success; EXE and installer jobs passed |
+
+Python reported 1,931 passed, 5 skipped and 101 subtests. The documentation-only merge `bb577a4` did not trigger these path-filtered workflows; do not claim that CI ran on that documentation SHA.
+
+### Windows CI artifacts from the validated code-bearing commit
+
+These artifacts were produced by Windows workflow run `48318820899`, from code commit `f3bafde4...`:
+
+- EXE ZIP: artifact `16292289574`, 65,855,113 bytes, SHA-256 `96afaeaada39d09c07d3783865c4f857dd61e72f6be0e1f71962c489309a4b6e`.
+- Installer ZIP: artifact `16292818609`, 283,408,642 bytes, SHA-256 `d9935510eecabc96383138bcc73447f6fbf097b2012aecee2f2d2c0909485e63`.
+- Workflow: https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/48318820899
+- These are CI artifacts, not signed/public production releases. They are associated with the validated runtime code in `f3bafde4...`, not a rebuild from the documentation-only `bb577a4...` SHA. Rebuild from the exact release candidate before distribution.
+
+### Release decision
+
+**Status: NOT YET READY FOR PHYSICAL FIRST INSTALL ACCEPTANCE.**
+
+Hosted code validation and Windows packaging are green. The remaining release blocker is evidence from the actual target Windows 10 Home build 19045 machine:
+
+1. Back up the existing checkout, configuration, Learning Vault, artifacts and untracked files; verify hashes before installation.
+2. Install manually without autostart, exchange credentials or LIVE capability.
+3. Capture the packaged read-only diagnostic report before and after a representative PAPER session.
+4. Verify CPU, RAM, private working set and disk headroom on the approximately 2-core / 3-GB machine.
+5. Exercise public market-data freshness, provider outage/recovery, stop, restart and reboot continuity.
+6. Verify Learning Vault backup and restore to a new destination; keep automatic pruning disabled until the physical restore drill succeeds.
+7. Record the machine evidence and make an explicit first-install PAPER decision.
+
+The five platform-specific skipped tests are not the current release blocker. The production connector supervisor, OS-enforced egress controls, private exchange onboarding and LIVE trading remain explicitly deferred and disabled; none is a prerequisite for the first public-data PAPER installation.
+
+No branch protection settings were changed. No third-party connector has been activated. VST remains private/local-first for the owner and family.
