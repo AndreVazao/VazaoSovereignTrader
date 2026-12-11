@@ -275,9 +275,9 @@ This section supersedes the repository/PR status statements in earlier sections.
 
 - `main` remains at `bb577a4797da564bfd1ee39cf67c375ab8fb6fe7`.
 - PR #616 remains open and Draft: https://github.com/AndreVazao/VazaoSovereignTrader/pull/616
-- Its branch is `docs/authoritative-first-install-checkpoint-2026-12-10`; it is one documentation commit ahead of main and zero commits behind main.
-- The PR changes only this readiness document (54 added lines in the current comparison); no runtime code is changed.
-- No pull-request workflow runs were returned for PR head `76341796f4cd077eb2a203166da4a44dbe13ecb4`. Do not describe the PR head as having fresh CI validation. The four successful required workflows remain attached to the latest code-bearing commit `f3bafde4c4fdb538e3aa639937153e17e2a9553e`, not to this documentation branch.
+- Its branch is `docs/authoritative-first-install-checkpoint-2026-12-10`; it is two documentation commits ahead of main and zero commits behind main.
+- The PR changes only this readiness document (76 added lines in the current comparison); no runtime code is changed.
+- No pull-request workflow runs were returned for the updated PR head `2d6a633ec8d184598ca969dcab41c1c3d03dae0d`. Do not describe the PR head as having fresh CI validation. The four successful required workflows remain attached to the latest code-bearing commit `f3bafde4c4fdb538e3aa639937153e17e2a9553e`, not to this documentation branch.
 - The manual CodeRabbit `/review` request is present as a PR comment, but GitHub currently records zero submitted reviews and zero inline review threads. CodeRabbit review is therefore pending, not complete.
 - The Vercel deployment is a documentation preview only; it is not a backend, Windows installer or runtime test.
 
