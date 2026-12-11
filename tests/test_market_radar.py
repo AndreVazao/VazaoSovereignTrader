@@ -490,7 +490,7 @@ def test_snapshot_marks_stale_ticker_observation_and_excludes_it_from_pressure()
     radar.previous = {
         ("binance", "BTC/USDT"): VenueSnapshot(
             "binance", "BTC/USDT", 100.0, 99.9, 100.1, 12.0,
-            1_699_999_000_000, 1_699_999_000_000, None,
+            1_699_998_000_000, 1_699_999_000_000, None,
         )
     }
     radar.last_pressure = {}
