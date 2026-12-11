@@ -63,6 +63,8 @@ class MarketRadar:
         *,
         request_timeout_ms: int = 8000,
         max_persist_bytes: int = 64 * 1024 * 1024,
+        max_ticker_age_ms: int = 300_000,
+        max_future_skew_ms: int = 60_000,
         stop_event=None,
     ):
         self.exchanges = list(dict.fromkeys(exchanges))
@@ -89,6 +91,10 @@ class MarketRadar:
         self.metadata_errors = 0
         self.request_timeout_ms = max(1000, min(60000, int(request_timeout_ms)))
         self.max_persist_bytes = max(1024, min(512 * 1024 * 1024, int(max_persist_bytes)))
+        self.max_ticker_age_ms = max(1_000, min(86_400_000, int(max_ticker_age_ms)))
+        self.max_future_skew_ms = max(0, min(300_000, int(max_future_skew_ms)))
+        self.stale_observations = 0
+        self.future_timestamp_rejections = 0
         self.stop_event = stop_event
         self._build_clients()
 
@@ -158,6 +164,7 @@ class MarketRadar:
             "persistence_batches": 0, "persistence_errors": 0, "last_observation_ms": None,
             "per_venue_metrics": {}, "metadata_loaded_venues": set(),
             "metadata_loads": 0, "metadata_errors": 0,
+            "stale_observations": 0, "future_timestamp_rejections": 0,
         }
         for name, value in defaults.items():
             if not hasattr(self, name):
@@ -242,7 +249,12 @@ class MarketRadar:
                     volume = self._safe_float(ticker.get("baseVolume"))
                     exchange_ts = ticker.get("timestamp")
                     try:
-                        exchange_ts_ms = int(exchange_ts) if exchange_ts is not None else None
+                        timestamp_value = float(exchange_ts) if exchange_ts is not None else None
+                        if timestamp_value is not None and (
+                            not math.isfinite(timestamp_value) or not timestamp_value.is_integer()
+                        ):
+                            raise ValueError("ticker_timestamp_must_be_finite_integer_milliseconds")
+                        exchange_ts_ms = int(timestamp_value) if timestamp_value is not None else None
                     except (TypeError, ValueError, OverflowError):
                         self.quality_rejections += 1
                         venue_metrics["quality_rejections"] += 1
@@ -259,6 +271,21 @@ class MarketRadar:
                         continue
 
                     previous = self.previous.get((exchange_name, symbol))
+                    observation_status = "usable_for_descriptive_analysis_only"
+                    if exchange_ts_ms is not None:
+                        source_age_ms = local_ts_ms - exchange_ts_ms
+                        max_age_ms = getattr(self, "max_ticker_age_ms", 300_000)
+                        future_skew_ms = getattr(self, "max_future_skew_ms", 60_000)
+                        if source_age_ms < -future_skew_ms:
+                            self.quality_rejections += 1
+                            self.future_timestamp_rejections = getattr(self, "future_timestamp_rejections", 0) + 1
+                            venue_metrics["quality_rejections"] += 1
+                            continue
+                        if source_age_ms < 0:
+                            observation_status = "future_timestamp_within_tolerance_observation_only"
+                        elif source_age_ms > max_age_ms:
+                            observation_status = "stale_source_timestamp_observation_only"
+                            self.stale_observations = getattr(self, "stale_observations", 0) + 1
                     if (
                         exchange_ts_ms is not None
                         and previous is not None
@@ -289,7 +316,7 @@ class MarketRadar:
                             latency_ms=None,
                             request_duration_ms=round(request_duration_ms, 3),
                             timing_quality=timing_quality,
-                            observation_status="usable_for_descriptive_analysis_only",
+                            observation_status=observation_status,
                         )
                     )
                     self.successful_observations += 1
@@ -310,12 +337,15 @@ class MarketRadar:
             self.persistence_errors += 1
             raise
         for snap in snapshots:
-            self.previous[(snap.exchange, snap.symbol)] = snap
+            if snap.observation_status == "usable_for_descriptive_analysis_only":
+                self.previous[(snap.exchange, snap.symbol)] = snap
         return snapshots, leads
 
     def _pressure_from_previous(self, snapshots: list[VenueSnapshot]) -> dict[str, float]:
         grouped: dict[str, list[float]] = {}
         for snap in snapshots:
+            if snap.observation_status not in {"usable_for_descriptive_analysis_only", "usable"}:
+                continue
             prev = self.previous.get((snap.exchange, snap.symbol))
             if prev and prev.price > 0:
                 grouped.setdefault(snap.symbol, []).append((snap.price - prev.price) / prev.price)
@@ -333,6 +363,8 @@ class MarketRadar:
         """
         by_symbol: dict[str, list[VenueSnapshot]] = {}
         for snap in current:
+            if snap.observation_status not in {"usable_for_descriptive_analysis_only", "usable"}:
+                continue
             by_symbol.setdefault(snap.symbol, []).append(snap)
 
         observations: list[LeadLagObservation] = []
@@ -401,6 +433,10 @@ class MarketRadar:
             "metadata_loads": self.metadata_loads,
             "metadata_errors": self.metadata_errors,
             "quality_rejections": self.quality_rejections,
+            "stale_observations": getattr(self, "stale_observations", 0),
+            "future_timestamp_rejections": getattr(self, "future_timestamp_rejections", 0),
+            "max_ticker_age_ms": getattr(self, "max_ticker_age_ms", 300_000),
+            "max_future_skew_ms": getattr(self, "max_future_skew_ms", 60_000),
             "persistence_batches": self.persistence_batches,
             "persistence_errors": self.persistence_errors,
             "last_observation_ms": self.last_observation_ms,
