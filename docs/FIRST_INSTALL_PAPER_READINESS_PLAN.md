@@ -1,6 +1,6 @@
 # VST First Install Readiness Plan
 
-**Status:** active release-readiness plan — hosted CI gates green on latest documentation HEAD; physical acceptance pending  
+**Status:** active release-readiness plan — hosted CI gates green on latest code-bearing commit `f3bafde4`; documentation-only PR #616 has no CI run on its current head; physical acceptance pending  
 **Target:** first installable PAPER-only build before 25 December 2026  
 **Scope:** Windows 10 first installation, public market data, PAPER operation and real-machine acceptance  
 **Out of scope for this milestone:** LIVE trading, private exchange credentials, third-party connector activation and production connector supervisor deployment.
@@ -14,7 +14,7 @@ A green hosted CI run is necessary but is not physical acceptance. The target Wi
 ## 2. Definition of done — first installable PAPER release
 
 ### A. Source and integration
-- [ ] Review PR #613 and PR #614 as one dependency sequence; verify the exact base/head SHAs and changed-file scope.
+- [x] Review PR #613 and PR #614 as one dependency sequence; owner-approved and integrated as `5b30180c3b6049c95ca20f6e7ec694a319f9f61b` and `f3bafde4c4fdb538e3aa639937153e17e2a9553e`. The integration review was owner authorization, not an independent GitHub review submission.
 - [ ] Resolve all release-blocking review findings and ensure no accidental changes to unrelated products or branches.
 - [ ] Keep changes on feature branches/PRs; do not write directly to main.
 - [ ] Freeze a release candidate SHA before building the final artifacts.
@@ -44,7 +44,7 @@ A green hosted CI run is necessary but is not physical acceptance. The target Wi
 - [x] Run corruption, symlink, hard-link, replacement/TOCTOU and malformed-manifest tests in the Python suite.
 
 ### E. Windows package and installation
-- [x] Pass Python, PAPER smoke, Linux sandbox and Windows EXE/installer workflows on exact code/documentation checkpoint SHA `d4cac7f886ca601557ed870d78585c2a95690a12` (run IDs below).
+- [x] Pass Python, PAPER smoke, Linux sandbox and Windows EXE/installer workflows on exact latest code-bearing SHA `f3bafde4c4fdb538e3aa639937153e17e2a9553e` (run IDs and artifact provenance in the authoritative 11 December checkpoint below).
 - [x] Validate EXE startup and packaged runtime imports in Windows CI smoke test.
 - [x] Windows CI installer smoke passed previous-version install, upgrade, launch, health check, uninstall and Learning Vault preservation.
 - [x] Confirm diagnostic PowerShell helper syntax and Windows PowerShell 5.1 helper parsing in Windows CI.
