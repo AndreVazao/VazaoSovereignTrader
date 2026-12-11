@@ -54,7 +54,7 @@ class MarketRadarTests(unittest.TestCase):
         radar.quality_rejections = 0
         radar._persist = lambda _snapshots, _leads: None
         with patch("PC_ENGINE.radar.market_radar.time.monotonic_ns", side_effect=[10_000_000, 13_500_000]), \
-             patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_800_000_000_000_000_000):
+             patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
             snapshots, leads = radar.snapshot()
 
         self.assertEqual(len(snapshots), 1)
