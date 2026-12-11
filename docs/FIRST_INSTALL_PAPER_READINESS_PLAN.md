@@ -264,3 +264,25 @@ Hosted code validation and Windows packaging are green. The remaining release bl
 The five platform-specific skipped tests are not the current release blocker. The production connector supervisor, OS-enforced egress controls, private exchange onboarding and LIVE trading remain explicitly deferred and disabled; none is a prerequisite for the first public-data PAPER installation.
 
 No branch protection settings were changed. No third-party connector has been activated. VST remains private/local-first for the owner and family.
+
+
+
+## 9. Authoritative checkpoint — 11 December 2026, 05:05 UTC
+
+This section supersedes the repository/PR status statements in earlier sections. Historical test and artifact records remain historical and must retain their original SHA provenance.
+
+### Current GitHub state
+
+- `main` remains at `bb577a4797da564bfd1ee39cf67c375ab8fb6fe7`.
+- PR #616 remains open and Draft: https://github.com/AndreVazao/VazaoSovereignTrader/pull/616
+- Its branch is `docs/authoritative-first-install-checkpoint-2026-12-10`; it is one documentation commit ahead of main and zero commits behind main.
+- The PR changes only this readiness document (54 added lines in the current comparison); no runtime code is changed.
+- No pull-request workflow runs were returned for PR head `76341796f4cd077eb2a203166da4a44dbe13ecb4`. Do not describe the PR head as having fresh CI validation. The four successful required workflows remain attached to the latest code-bearing commit `f3bafde4c4fdb538e3aa639937153e17e2a9553e`, not to this documentation branch.
+- The manual CodeRabbit `/review` request is present as a PR comment, but GitHub currently records zero submitted reviews and zero inline review threads. CodeRabbit review is therefore pending, not complete.
+- The Vercel deployment is a documentation preview only; it is not a backend, Windows installer or runtime test.
+
+### Current release gate
+
+The first-install PAPER release remains **not ready for physical acceptance** until the target Windows 10 Home build 19045 has been backed up, installed and exercised under the documented PAPER-only procedure. The existing CI artifacts remain historical CI artifacts and must not be represented as signed/public releases or as a physical-machine acceptance result.
+
+No merge is authorized by this checkpoint. Keep PR #616 in Draft pending review and explicit owner approval. Do not change branch protection, activate third-party connectors, add private exchange credentials, enable LIVE, or enable automatic startup as part of this documentation task.
