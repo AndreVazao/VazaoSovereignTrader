@@ -397,12 +397,21 @@ class MarketRadar:
                 ret = (snap.price - prev.price) / prev.price
                 if abs(ret) >= min_move_pct:
                     movers.append((snap, ret))
-            movers.sort(key=lambda item: item[0].local_ts_ms)
+            movers.sort(
+                key=lambda item: (
+                    item[0].local_monotonic_ns
+                    if item[0].local_monotonic_ns is not None
+                    else item[0].local_ts_ms * 1_000_000
+                )
+            )
             for index, (leader, leader_ret) in enumerate(movers):
                 for follower, follower_ret in movers[index + 1 :]:
                     if leader.exchange == follower.exchange or leader_ret * follower_ret <= 0:
                         continue
-                    lag = follower.local_ts_ms - leader.local_ts_ms
+                    if leader.local_monotonic_ns is not None and follower.local_monotonic_ns is not None:
+                        lag = (follower.local_monotonic_ns - leader.local_monotonic_ns) / 1_000_000
+                    else:
+                        lag = follower.local_ts_ms - leader.local_ts_ms
                     if lag < 0:
                         continue
                     observations.append(
@@ -432,7 +441,10 @@ class MarketRadar:
         backup = path.with_suffix(path.suffix + ".1")
         row = {
             "local_ts_ms": time.time_ns() // 1_000_000,
-            "snapshots": [asdict(x) for x in snapshots],
+            "snapshots": [
+                {key: value for key, value in asdict(x).items() if key != "local_monotonic_ns"}
+                for x in snapshots
+            ],
             "lead_lag": [asdict(x) for x in leads],
             "pressure": dict(self.last_pressure),
             "quality_rejections_total": self.quality_rejections,
