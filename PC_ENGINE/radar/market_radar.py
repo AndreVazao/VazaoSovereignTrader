@@ -341,13 +341,22 @@ class MarketRadar:
                 self.previous[(snap.exchange, snap.symbol)] = snap
         return snapshots, leads
 
+    def _previous_is_fresh(self, current: VenueSnapshot, previous: VenueSnapshot) -> bool:
+        """Reject derived returns across an excessive gap between observations."""
+        max_gap_ms = getattr(self, "max_ticker_age_ms", 300_000)
+        if current.exchange_ts_ms is not None and previous.exchange_ts_ms is not None:
+            gap_ms = current.exchange_ts_ms - previous.exchange_ts_ms
+        else:
+            gap_ms = current.local_ts_ms - previous.local_ts_ms
+        return 0 <= gap_ms <= max_gap_ms
+
     def _pressure_from_previous(self, snapshots: list[VenueSnapshot]) -> dict[str, float]:
         grouped: dict[str, list[float]] = {}
         for snap in snapshots:
             if snap.observation_status not in {"usable_for_descriptive_analysis_only", "usable"}:
                 continue
             prev = self.previous.get((snap.exchange, snap.symbol))
-            if prev and prev.price > 0:
+            if prev and prev.price > 0 and self._previous_is_fresh(snap, prev):
                 grouped.setdefault(snap.symbol, []).append((snap.price - prev.price) / prev.price)
         return {
             symbol: round(max(-1.0, min(1.0, sum(values) / max(1, len(values)) / 0.002)), 4)
@@ -373,7 +382,7 @@ class MarketRadar:
             movers: list[tuple[VenueSnapshot, float]] = []
             for snap in snaps:
                 prev = self.previous.get((snap.exchange, symbol))
-                if not prev or prev.price <= 0:
+                if not prev or prev.price <= 0 or not self._previous_is_fresh(snap, prev):
                     continue
                 ret = (snap.price - prev.price) / prev.price
                 if abs(ret) >= min_move_pct:
