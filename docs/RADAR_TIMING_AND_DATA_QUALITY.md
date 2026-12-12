@@ -17,6 +17,10 @@ Request duration includes client/network/server processing and is not one-way ne
 
 - Invalid/non-finite prices, bid/ask, volume, or malformed source timestamps are rejected.
 - A duplicate or non-increasing exchange timestamp for the same venue/symbol is rejected instead of being treated as a new market event.
+- REST ticker timestamps are never compared as absolute epochs with the PC wall clock. Without measured clock offset and uncertainty, that comparison cannot establish that a source timestamp is stale or in the future.
+- When a prior same-venue/symbol sample exists, source timestamp progression is compared with the elapsed local monotonic receive interval. Excessive lagging or leading progression is retained as observation-only evidence and excluded from derived pressure/lead-lag calculations.
+- A previous baseline is not used for derived returns after an excessive monotonic receive-time gap; the next usable observation re-establishes the baseline.
+- A first observation has no prior sample against which source-clock progression can be assessed. It is retained for descriptive observation, not assigned an absolute source-age claim.
 - Rejected observations increment `quality_rejections_total` in persisted cycle records.
 - Observations are labelled for descriptive analysis only. A missing source timestamp does not get silently replaced by a fabricated exchange timestamp.
 - The source timestamp is not assumed to share the PC's clock or a consistent semantic across venues.
