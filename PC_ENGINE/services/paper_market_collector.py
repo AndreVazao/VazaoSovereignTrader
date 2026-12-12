@@ -344,7 +344,14 @@ class PaperMarketCollector:
         if self.stop_event.is_set():
             self._set_progress("idle")
             return 0
-        prices = {snap.symbol: snap.price for snap in snapshots}
+        prices = {
+            snap.symbol: snap.price
+            for snap in snapshots
+            if getattr(snap, "observation_status", "usable") in {
+                "usable_for_descriptive_analysis_only",
+                "usable",
+            }
+        }
         pressure = self.radar.pressure(snapshots)
         recorded = 0
 

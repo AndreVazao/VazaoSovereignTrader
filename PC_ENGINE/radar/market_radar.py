@@ -30,6 +30,8 @@ class VenueSnapshot:
     request_duration_ms: float | None = None
     timing_quality: str = "unknown"
     observation_status: str = "usable"
+    # Monotonic receive time is used only for elapsed intervals, never wall-clock comparison.
+    local_monotonic_ns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,8 @@ class MarketRadar:
         *,
         request_timeout_ms: int = 8000,
         max_persist_bytes: int = 64 * 1024 * 1024,
+        max_temporal_gap_ms: int = 300_000,
+        max_source_progress_skew_ms: int = 60_000,
         stop_event=None,
     ):
         self.exchanges = list(dict.fromkeys(exchanges))
@@ -89,6 +93,10 @@ class MarketRadar:
         self.metadata_errors = 0
         self.request_timeout_ms = max(1000, min(60000, int(request_timeout_ms)))
         self.max_persist_bytes = max(1024, min(512 * 1024 * 1024, int(max_persist_bytes)))
+        self.max_temporal_gap_ms = max(1_000, min(86_400_000, int(max_temporal_gap_ms)))
+        self.max_source_progress_skew_ms = max(0, min(300_000, int(max_source_progress_skew_ms)))
+        self.stale_observations = 0
+        self.source_progress_ahead_observations = 0
         self.stop_event = stop_event
         self._build_clients()
 
@@ -158,6 +166,7 @@ class MarketRadar:
             "persistence_batches": 0, "persistence_errors": 0, "last_observation_ms": None,
             "per_venue_metrics": {}, "metadata_loaded_venues": set(),
             "metadata_loads": 0, "metadata_errors": 0,
+            "stale_observations": 0, "source_progress_ahead_observations": 0,
         }
         for name, value in defaults.items():
             if not hasattr(self, name):
@@ -242,7 +251,12 @@ class MarketRadar:
                     volume = self._safe_float(ticker.get("baseVolume"))
                     exchange_ts = ticker.get("timestamp")
                     try:
-                        exchange_ts_ms = int(exchange_ts) if exchange_ts is not None else None
+                        timestamp_value = float(exchange_ts) if exchange_ts is not None else None
+                        if timestamp_value is not None and (
+                            not math.isfinite(timestamp_value) or not timestamp_value.is_integer()
+                        ):
+                            raise ValueError("ticker_timestamp_must_be_finite_integer_milliseconds")
+                        exchange_ts_ms = int(timestamp_value) if timestamp_value is not None else None
                     except (TypeError, ValueError, OverflowError):
                         self.quality_rejections += 1
                         venue_metrics["quality_rejections"] += 1
@@ -271,6 +285,24 @@ class MarketRadar:
                         venue_metrics["quality_rejections"] += 1
                         continue
 
+                    observation_status = "usable_for_descriptive_analysis_only"
+                    if (
+                        exchange_ts_ms is not None
+                        and previous is not None
+                        and previous.exchange_ts_ms is not None
+                        and previous.local_monotonic_ns is not None
+                    ):
+                        source_progress_ms = exchange_ts_ms - previous.exchange_ts_ms
+                        receive_elapsed_ms = (request_end_ns - previous.local_monotonic_ns) / 1_000_000
+                        progress_skew_ms = source_progress_ms - receive_elapsed_ms
+                        max_age_ms = getattr(self, "max_temporal_gap_ms", 300_000)
+                        max_progress_skew_ms = getattr(self, "max_source_progress_skew_ms", 60_000)
+                        if progress_skew_ms < -max_age_ms:
+                            observation_status = "stale_source_timestamp_progress_observation_only"
+                            self.stale_observations = getattr(self, "stale_observations", 0) + 1
+                        elif progress_skew_ms > max_progress_skew_ms:
+                            observation_status = "source_timestamp_progress_ahead_observation_only"
+                            self.source_progress_ahead_observations = getattr(self, "source_progress_ahead_observations", 0) + 1
                     timing_quality = (
                         "source_timestamp_present_polling_order_unconfirmed"
                         if exchange_ts_ms is not None
@@ -289,7 +321,8 @@ class MarketRadar:
                             latency_ms=None,
                             request_duration_ms=round(request_duration_ms, 3),
                             timing_quality=timing_quality,
-                            observation_status="usable_for_descriptive_analysis_only",
+                            observation_status=observation_status,
+                            local_monotonic_ns=request_end_ns,
                         )
                     )
                     self.successful_observations += 1
@@ -310,14 +343,30 @@ class MarketRadar:
             self.persistence_errors += 1
             raise
         for snap in snapshots:
-            self.previous[(snap.exchange, snap.symbol)] = snap
+            if snap.observation_status == "usable_for_descriptive_analysis_only":
+                self.previous[(snap.exchange, snap.symbol)] = snap
         return snapshots, leads
+
+    def _previous_is_fresh(self, current: VenueSnapshot, previous: VenueSnapshot) -> bool:
+        """Reject derived returns across an excessive receive-time gap."""
+        max_gap_ms = getattr(self, "max_temporal_gap_ms", 300_000)
+        if current.local_monotonic_ns is None or previous.local_monotonic_ns is None:
+            # Older in-memory/test snapshots without monotonic receive markers may
+            # use same-venue source-time progression; never compare clock epochs.
+            if current.exchange_ts_ms is None or previous.exchange_ts_ms is None:
+                return False
+            gap_ms = current.exchange_ts_ms - previous.exchange_ts_ms
+        else:
+            gap_ms = (current.local_monotonic_ns - previous.local_monotonic_ns) / 1_000_000
+        return 0 <= gap_ms <= max_gap_ms
 
     def _pressure_from_previous(self, snapshots: list[VenueSnapshot]) -> dict[str, float]:
         grouped: dict[str, list[float]] = {}
         for snap in snapshots:
+            if snap.observation_status not in {"usable_for_descriptive_analysis_only", "usable"}:
+                continue
             prev = self.previous.get((snap.exchange, snap.symbol))
-            if prev and prev.price > 0:
+            if prev and prev.price > 0 and self._previous_is_fresh(snap, prev):
                 grouped.setdefault(snap.symbol, []).append((snap.price - prev.price) / prev.price)
         return {
             symbol: round(max(-1.0, min(1.0, sum(values) / max(1, len(values)) / 0.002)), 4)
@@ -333,6 +382,8 @@ class MarketRadar:
         """
         by_symbol: dict[str, list[VenueSnapshot]] = {}
         for snap in current:
+            if snap.observation_status not in {"usable_for_descriptive_analysis_only", "usable"}:
+                continue
             by_symbol.setdefault(snap.symbol, []).append(snap)
 
         observations: list[LeadLagObservation] = []
@@ -341,17 +392,26 @@ class MarketRadar:
             movers: list[tuple[VenueSnapshot, float]] = []
             for snap in snaps:
                 prev = self.previous.get((snap.exchange, symbol))
-                if not prev or prev.price <= 0:
+                if not prev or prev.price <= 0 or not self._previous_is_fresh(snap, prev):
                     continue
                 ret = (snap.price - prev.price) / prev.price
                 if abs(ret) >= min_move_pct:
                     movers.append((snap, ret))
-            movers.sort(key=lambda item: item[0].local_ts_ms)
+            movers.sort(
+                key=lambda item: (
+                    item[0].local_monotonic_ns
+                    if item[0].local_monotonic_ns is not None
+                    else item[0].local_ts_ms * 1_000_000
+                )
+            )
             for index, (leader, leader_ret) in enumerate(movers):
                 for follower, follower_ret in movers[index + 1 :]:
                     if leader.exchange == follower.exchange or leader_ret * follower_ret <= 0:
                         continue
-                    lag = follower.local_ts_ms - leader.local_ts_ms
+                    if leader.local_monotonic_ns is not None and follower.local_monotonic_ns is not None:
+                        lag = (follower.local_monotonic_ns - leader.local_monotonic_ns) // 1_000_000
+                    else:
+                        lag = follower.local_ts_ms - leader.local_ts_ms
                     if lag < 0:
                         continue
                     observations.append(
@@ -381,7 +441,10 @@ class MarketRadar:
         backup = path.with_suffix(path.suffix + ".1")
         row = {
             "local_ts_ms": time.time_ns() // 1_000_000,
-            "snapshots": [asdict(x) for x in snapshots],
+            "snapshots": [
+                {key: value for key, value in asdict(x).items() if key != "local_monotonic_ns"}
+                for x in snapshots
+            ],
             "lead_lag": [asdict(x) for x in leads],
             "pressure": dict(self.last_pressure),
             "quality_rejections_total": self.quality_rejections,
@@ -401,6 +464,10 @@ class MarketRadar:
             "metadata_loads": self.metadata_loads,
             "metadata_errors": self.metadata_errors,
             "quality_rejections": self.quality_rejections,
+            "stale_observations": getattr(self, "stale_observations", 0),
+            "source_progress_ahead_observations": getattr(self, "source_progress_ahead_observations", 0),
+            "max_temporal_gap_ms": getattr(self, "max_temporal_gap_ms", 300_000),
+            "max_source_progress_skew_ms": getattr(self, "max_source_progress_skew_ms", 60_000),
             "persistence_batches": self.persistence_batches,
             "persistence_errors": self.persistence_errors,
             "last_observation_ms": self.last_observation_ms,
