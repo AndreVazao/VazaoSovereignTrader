@@ -65,7 +65,7 @@ class MarketRadar:
         *,
         request_timeout_ms: int = 8000,
         max_persist_bytes: int = 64 * 1024 * 1024,
-        max_ticker_age_ms: int = 300_000,
+        max_temporal_gap_ms: int = 300_000,
         max_source_progress_skew_ms: int = 60_000,
         stop_event=None,
     ):
@@ -93,7 +93,7 @@ class MarketRadar:
         self.metadata_errors = 0
         self.request_timeout_ms = max(1000, min(60000, int(request_timeout_ms)))
         self.max_persist_bytes = max(1024, min(512 * 1024 * 1024, int(max_persist_bytes)))
-        self.max_ticker_age_ms = max(1_000, min(86_400_000, int(max_ticker_age_ms)))
+        self.max_temporal_gap_ms = max(1_000, min(86_400_000, int(max_temporal_gap_ms)))
         self.max_source_progress_skew_ms = max(0, min(300_000, int(max_source_progress_skew_ms)))
         self.stale_observations = 0
         self.source_progress_ahead_observations = 0
@@ -283,7 +283,7 @@ class MarketRadar:
                         source_progress_ms = exchange_ts_ms - previous.exchange_ts_ms
                         receive_elapsed_ms = (request_end_ns - previous.local_monotonic_ns) / 1_000_000
                         progress_skew_ms = source_progress_ms - receive_elapsed_ms
-                        max_age_ms = getattr(self, "max_ticker_age_ms", 300_000)
+                        max_age_ms = getattr(self, "max_temporal_gap_ms", 300_000)
                         max_progress_skew_ms = getattr(self, "max_source_progress_skew_ms", 60_000)
                         if progress_skew_ms < -max_age_ms:
                             observation_status = "stale_source_timestamp_progress_observation_only"
@@ -349,7 +349,7 @@ class MarketRadar:
 
     def _previous_is_fresh(self, current: VenueSnapshot, previous: VenueSnapshot) -> bool:
         """Reject derived returns across an excessive receive-time gap."""
-        max_gap_ms = getattr(self, "max_ticker_age_ms", 300_000)
+        max_gap_ms = getattr(self, "max_temporal_gap_ms", 300_000)
         if current.local_monotonic_ns is None or previous.local_monotonic_ns is None:
             # Older in-memory/test snapshots without monotonic receive markers may
             # use same-venue source-time progression; never compare clock epochs.
@@ -466,7 +466,7 @@ class MarketRadar:
             "quality_rejections": self.quality_rejections,
             "stale_observations": getattr(self, "stale_observations", 0),
             "source_progress_ahead_observations": getattr(self, "source_progress_ahead_observations", 0),
-            "max_ticker_age_ms": getattr(self, "max_ticker_age_ms", 300_000),
+            "max_temporal_gap_ms": getattr(self, "max_temporal_gap_ms", 300_000),
             "max_source_progress_skew_ms": getattr(self, "max_source_progress_skew_ms", 60_000),
             "persistence_batches": self.persistence_batches,
             "persistence_errors": self.persistence_errors,
