@@ -53,6 +53,47 @@ def test_collector_records_market_state(tmp_path: Path):
         collector.stop()
 
 
+
+def test_collector_ignores_observation_only_radar_prices(tmp_path: Path):
+    from types import SimpleNamespace
+
+    settings = {
+        "polling_exchanges": [],
+        "data_dir": str(tmp_path),
+        "confluence": {
+            "data_dir": str(tmp_path),
+            "derivatives": {"enabled": False, "observational_only": True},
+        },
+    }
+    collector = PaperMarketCollector(
+        settings=settings,
+        symbols=["BTC/USDT"],
+        ohlcv_fetcher=lambda symbol, timeframe, limit: _ohlcv(),
+        strategy=FakeStrategy(),
+    )
+    captured = []
+    collector.radar.snapshot = lambda stop_event=None: (
+        [SimpleNamespace(
+            symbol="BTC/USDT",
+            price=999_999.0,
+            observation_status="stale_source_timestamp_progress_observation_only",
+        )],
+        [],
+    )
+    collector.radar.pressure = lambda _snapshots: {}
+    collector.confluence.evaluate_and_record = lambda **kwargs: (
+        captured.append(kwargs) or SimpleNamespace(risk_authorized=False, recorded=True)
+    )
+    collector.state_store.snapshot = lambda _symbol: None
+
+    try:
+        assert collector.collect_once() == 1
+        assert len(captured) == 1
+        assert captured[0]["price"] == _ohlcv()[-1][4]
+        assert captured[0]["price"] != 999_999.0
+    finally:
+        collector.stop()
+
 def test_collector_never_uses_order_interface(tmp_path: Path):
     settings = {
         "polling_exchanges": [],
