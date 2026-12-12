@@ -273,6 +273,18 @@ class MarketRadar:
                         continue
 
                     previous = self.previous.get((exchange_name, symbol))
+                    if (
+                        exchange_ts_ms is not None
+                        and previous is not None
+                        and previous.exchange_ts_ms is not None
+                        and exchange_ts_ms <= previous.exchange_ts_ms
+                    ):
+                        # Duplicate or out-of-order source timestamp: do not let
+                        # it create a fresh return or a false lead/lag event.
+                        self.quality_rejections += 1
+                        venue_metrics["quality_rejections"] += 1
+                        continue
+
                     observation_status = "usable_for_descriptive_analysis_only"
                     if (
                         exchange_ts_ms is not None
@@ -291,18 +303,6 @@ class MarketRadar:
                         elif progress_skew_ms > max_progress_skew_ms:
                             observation_status = "source_timestamp_progress_ahead_observation_only"
                             self.source_progress_ahead_observations = getattr(self, "source_progress_ahead_observations", 0) + 1
-                    if (
-                        exchange_ts_ms is not None
-                        and previous is not None
-                        and previous.exchange_ts_ms is not None
-                        and exchange_ts_ms <= previous.exchange_ts_ms
-                    ):
-                        # Duplicate or out-of-order source timestamp: do not let
-                        # it create a fresh return or a false lead/lag event.
-                        self.quality_rejections += 1
-                        venue_metrics["quality_rejections"] += 1
-                        continue
-
                     timing_quality = (
                         "source_timestamp_present_polling_order_unconfirmed"
                         if exchange_ts_ms is not None
@@ -409,7 +409,7 @@ class MarketRadar:
                     if leader.exchange == follower.exchange or leader_ret * follower_ret <= 0:
                         continue
                     if leader.local_monotonic_ns is not None and follower.local_monotonic_ns is not None:
-                        lag = (follower.local_monotonic_ns - leader.local_monotonic_ns) / 1_000_000
+                        lag = (follower.local_monotonic_ns - leader.local_monotonic_ns) // 1_000_000
                     else:
                         lag = follower.local_ts_ms - leader.local_ts_ms
                     if lag < 0:
