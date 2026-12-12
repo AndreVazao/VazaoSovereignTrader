@@ -31,9 +31,15 @@ class MarketRadarTests(unittest.TestCase):
     def test_pressure_is_normalized(self) -> None:
         radar = MarketRadar.__new__(MarketRadar)
         radar.previous = {
-            ("binance", "BTC/USDT"): VenueSnapshot("binance", "BTC/USDT", 100.0, 0, 0, 0, None, 0, None),
+            ("binance", "BTC/USDT"): VenueSnapshot(
+                "binance", "BTC/USDT", 100.0, 0, 0, 0, 1000, 0, None,
+                local_monotonic_ns=1_000_000_000,
+            ),
         }
-        snapshots = [VenueSnapshot("binance", "BTC/USDT", 100.1, 0, 0, 0, None, 1, None)]
+        snapshots = [VenueSnapshot(
+            "binance", "BTC/USDT", 100.1, 0, 0, 0, 1001, 1, None,
+            local_monotonic_ns=2_000_000_000,
+        )]
         pressure = radar._pressure_from_previous(snapshots)
         self.assertGreater(pressure["BTC/USDT"], 0)
         self.assertLessEqual(pressure["BTC/USDT"], 1)
@@ -320,6 +326,7 @@ def test_snapshot_rebaselines_after_gap_without_derived_pressure_or_leads():
         (venue, "BTC/USDT"): VenueSnapshot(
             venue, "BTC/USDT", 100.0, 99.9, 100.1, 12.0,
             1_699_999_000_000, 1_699_999_000_000, None,
+            local_monotonic_ns=1_000_000_000,
         )
         for venue in ("binance", "okx")
     }
@@ -327,7 +334,8 @@ def test_snapshot_rebaselines_after_gap_without_derived_pressure_or_leads():
     radar.quality_rejections = 0
     radar._persist = lambda _snapshots, _leads: None
 
-    with patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
+    with patch("PC_ENGINE.radar.market_radar.time.monotonic_ns", side_effect=[600_000_000_000, 601_000_000_000, 602_000_000_000, 603_000_000_000]), \
+         patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
         snapshots, leads = radar.snapshot()
 
     assert len(snapshots) == 2
@@ -515,12 +523,12 @@ def test_snapshot_does_not_cache_metadata_when_cancelled_while_waiting_for_clien
 
 
 
-def test_snapshot_marks_stale_ticker_observation_and_excludes_it_from_pressure():
+def test_snapshot_marks_stale_source_progress_observation_only():
     class Client:
         def fetch_ticker(self, _symbol):
             return {
                 "last": 101.0, "bid": 100.9, "ask": 101.1,
-                "baseVolume": 12.0, "timestamp": 1_699_999_000_000,
+                "baseVolume": 12.0, "timestamp": 1_699_999_100_000,
             }
 
     radar = MarketRadar.__new__(MarketRadar)
@@ -530,27 +538,29 @@ def test_snapshot_marks_stale_ticker_observation_and_excludes_it_from_pressure()
     radar.previous = {
         ("binance", "BTC/USDT"): VenueSnapshot(
             "binance", "BTC/USDT", 100.0, 99.9, 100.1, 12.0,
-            1_699_998_000_000, 1_699_999_000_000, None,
+            1_699_999_000_000, 1_699_999_000_000, None,
+            local_monotonic_ns=1_000_000_000,
         )
     }
     radar.last_pressure = {}
     radar.quality_rejections = 0
     radar.stale_observations = 0
-    radar.future_timestamp_rejections = 0
+    radar.source_progress_ahead_observations = 0
     radar._persist = lambda _snapshots, _leads: None
 
-    with patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
+    with patch("PC_ENGINE.radar.market_radar.time.monotonic_ns", side_effect=[600_000_000_000, 601_000_000_000]), \
+         patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
         snapshots, leads = radar.snapshot()
 
     assert len(snapshots) == 1
-    assert snapshots[0].observation_status == "stale_source_timestamp_observation_only"
+    assert snapshots[0].observation_status == "stale_source_timestamp_progress_observation_only"
     assert leads == []
     assert radar.last_pressure == {}
     assert radar.previous[("binance", "BTC/USDT")].price == 100.0
     assert radar.collection_metrics()["stale_observations"] == 1
 
 
-def test_snapshot_rejects_ticker_timestamp_too_far_in_future():
+def test_snapshot_marks_excessive_source_progress_ahead_observation_only():
     class Client:
         def fetch_ticker(self, _symbol):
             return {
@@ -562,21 +572,29 @@ def test_snapshot_rejects_ticker_timestamp_too_far_in_future():
     radar.clients = {"binance": Client()}
     radar.exchanges = ["binance"]
     radar.symbols = ["BTC/USDT"]
-    radar.previous = {}
+    radar.previous = {
+        ("binance", "BTC/USDT"): VenueSnapshot(
+            "binance", "BTC/USDT", 100.0, 99.9, 100.1, 12.0,
+            1_700_000_000_000, 1_699_999_000_000, None,
+            local_monotonic_ns=1_000_000_000,
+        )
+    }
     radar.last_pressure = {}
     radar.quality_rejections = 0
     radar.stale_observations = 0
-    radar.future_timestamp_rejections = 0
+    radar.source_progress_ahead_observations = 0
     radar._persist = lambda _snapshots, _leads: None
 
-    with patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
+    with patch("PC_ENGINE.radar.market_radar.time.monotonic_ns", side_effect=[1_999_000_000, 2_000_000_000]), \
+         patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_100_000_000_000):
         snapshots, leads = radar.snapshot()
 
-    assert snapshots == []
+    assert len(snapshots) == 1
+    assert snapshots[0].observation_status == "source_timestamp_progress_ahead_observation_only"
     assert leads == []
-    metrics = radar.collection_metrics()
-    assert metrics["quality_rejections"] == 1
-    assert metrics["future_timestamp_rejections"] == 1
+    assert radar.last_pressure == {}
+    assert radar.previous[("binance", "BTC/USDT")].price == 100.0
+    assert radar.collection_metrics()["source_progress_ahead_observations"] == 1
 
 
 def test_snapshot_rejects_fractional_exchange_timestamp_instead_of_truncating():
