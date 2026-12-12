@@ -285,3 +285,43 @@ This section supersedes the repository/PR status statements in earlier sections.
 The first-install PAPER release remains **not ready for physical acceptance** until the target Windows 10 Home build 19045 has been backed up, installed and exercised under the documented PAPER-only procedure. The existing CI artifacts remain historical CI artifacts and must not be represented as signed/public releases or as a physical-machine acceptance result.
 
 No merge is authorized by this checkpoint. Keep PR #616 in Draft pending review and explicit owner approval. Do not change branch protection, activate third-party connectors, add private exchange credentials, enable LIVE, or enable automatic startup as part of this documentation task.
+
+
+
+## 10. Authoritative checkpoint — 12 December 2026, 20:05 UTC
+
+This checkpoint supersedes earlier repository, PR, workflow and artifact status snapshots. Historical records remain valid only for their recorded SHAs.
+
+### Repository and PR state
+- `main` remains at `12cc88ec6f741bce3d76dbcee57992fa118b70b2`, the merge commit for documentation-only PR #616.
+- PR #617, `fix(radar): enforce ticker timestamp quality`, remains OPEN and Draft: https://github.com/AndreVazao/VazaoSovereignTrader/pull/617.
+- Validated code-bearing PR head: `9034ea3736d9c35683b8e364fe6d941aea016d13`.
+- PR #617 changes five files: Radar temporal-quality logic, PAPER collector filtering, regression tests and Radar timing/data-quality documentation. No runtime change has been merged to main.
+- No independent CodeRabbit review or inline review threads are recorded. The CodeRabbit bot explicitly reports that the Draft PR was not reviewed automatically.
+
+### Exact hosted validation for code head 9034ea37
+All three relevant workflows completed successfully on the exact code-bearing head:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49018018300 | success — 1,936 passed, 5 intentional skips, 101 subtests passed |
+| Trading Engine PAPER smoke | 49018018297 | success — 82 tests passed; compileall passed |
+| Windows EXE and Installer | 49018018333 | success — both build-exe and build-installer jobs passed |
+
+The five Python skips remain the known platform-specific skips listed in this plan. No skips were removed.
+
+### Windows CI artifacts from run 49018018333
+- EXE ZIP: artifact ID `16634953897`, 65,995,043 bytes, SHA-256 `49b69fb5e319326492ea6db80b50e2a08bfecde29ec8fb405645ad03a1c7cf9d`.
+- Installer ZIP: artifact ID `16636172137`, 365,571,799 bytes, SHA-256 `9061695786e41750cf6308a28a16c7ef085a8cd5784039b83aa76bd232ea13f1`.
+- Both artifacts were produced from code head `9034ea37...`; they are GitHub Actions artifacts, not signed/public production releases.
+- The Windows workflow passed previous-version installation, upgrade, launch, health check, uninstall and Learning Vault preservation smoke tests. These are hosted Windows runner results, not physical target-PC acceptance.
+
+### PR #617 scope and safety
+- Rejects malformed, non-finite and fractional ticker timestamps.
+- Compares source timestamp progression with local monotonic receive intervals; it does not compare exchange timestamp epochs to the PC wall clock.
+- Excludes stale/ahead observations and excessive receive-time gaps from derived pressure and lead/lag calculations.
+- Filters observation-only Radar prices before the PAPER collector selects ticker prices.
+- Keeps the monotonic receive marker in memory only and omits it from persisted JSONL.
+- Public market-data reads only. PAPER-only posture unchanged; no private exchange credentials, order execution, LIVE mode or third-party connector activation.
+
+### Release decision
+**NOT READY for physical first installation.** PR #617 has green hosted validation but remains Draft pending independent review and explicit owner approval. Main has not been modified by this PR. Target Windows 10 Home build 19045 acceptance, real resource measurements, provider outage/recovery, reboot continuity and physical Learning Vault restore remain outstanding. Keep automatic retention pruning disabled until a physical restore drill succeeds.
