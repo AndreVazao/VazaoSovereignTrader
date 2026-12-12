@@ -9,6 +9,7 @@ Each accepted REST ticker snapshot records:
 - `exchange_ts_ms`: timestamp supplied by the venue, if any. Its meaning and clock alignment depend on that venue/API.
 - `local_ts_ms`: local wall-clock time when the response was received.
 - `request_duration_ms`: elapsed duration measured with a monotonic clock around the request.
+- An internal monotonic receive marker is used only for in-process elapsed-time checks and is deliberately omitted from persisted JSONL because monotonic epochs are not portable across process restarts.
 - `latency_ms`: retained temporarily for compatibility, but set to `null`. A local-wall-clock minus exchange timestamp is not a trustworthy estimate of exchange or one-way network latency.
 
 Request duration includes client/network/server processing and is not one-way network latency. A monotonic clock is used only for elapsed intervals; wall-clock timestamps are retained for cross-record chronology.
