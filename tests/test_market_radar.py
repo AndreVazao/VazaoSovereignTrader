@@ -486,6 +486,7 @@ def test_snapshot_marks_stale_ticker_observation_and_excludes_it_from_pressure()
 
     radar = MarketRadar.__new__(MarketRadar)
     radar.clients = {"binance": Client()}
+    radar.exchanges = ["binance"]
     radar.symbols = ["BTC/USDT"]
     radar.previous = {
         ("binance", "BTC/USDT"): VenueSnapshot(
@@ -520,6 +521,7 @@ def test_snapshot_rejects_ticker_timestamp_too_far_in_future():
 
     radar = MarketRadar.__new__(MarketRadar)
     radar.clients = {"binance": Client()}
+    radar.exchanges = ["binance"]
     radar.symbols = ["BTC/USDT"]
     radar.previous = {}
     radar.last_pressure = {}
