@@ -30,6 +30,8 @@ class VenueSnapshot:
     request_duration_ms: float | None = None
     timing_quality: str = "unknown"
     observation_status: str = "usable"
+    # Monotonic receive time is used only for elapsed intervals, never wall-clock comparison.
+    local_monotonic_ns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,7 @@ class MarketRadar:
         request_timeout_ms: int = 8000,
         max_persist_bytes: int = 64 * 1024 * 1024,
         max_ticker_age_ms: int = 300_000,
-        max_future_skew_ms: int = 60_000,
+        max_source_progress_skew_ms: int = 60_000,
         stop_event=None,
     ):
         self.exchanges = list(dict.fromkeys(exchanges))
@@ -92,9 +94,9 @@ class MarketRadar:
         self.request_timeout_ms = max(1000, min(60000, int(request_timeout_ms)))
         self.max_persist_bytes = max(1024, min(512 * 1024 * 1024, int(max_persist_bytes)))
         self.max_ticker_age_ms = max(1_000, min(86_400_000, int(max_ticker_age_ms)))
-        self.max_future_skew_ms = max(0, min(300_000, int(max_future_skew_ms)))
+        self.max_source_progress_skew_ms = max(0, min(300_000, int(max_source_progress_skew_ms)))
         self.stale_observations = 0
-        self.future_timestamp_rejections = 0
+        self.source_progress_ahead_observations = 0
         self.stop_event = stop_event
         self._build_clients()
 
@@ -164,7 +166,7 @@ class MarketRadar:
             "persistence_batches": 0, "persistence_errors": 0, "last_observation_ms": None,
             "per_venue_metrics": {}, "metadata_loaded_venues": set(),
             "metadata_loads": 0, "metadata_errors": 0,
-            "stale_observations": 0, "future_timestamp_rejections": 0,
+            "stale_observations": 0, "source_progress_ahead_observations": 0,
         }
         for name, value in defaults.items():
             if not hasattr(self, name):
@@ -272,20 +274,23 @@ class MarketRadar:
 
                     previous = self.previous.get((exchange_name, symbol))
                     observation_status = "usable_for_descriptive_analysis_only"
-                    if exchange_ts_ms is not None:
-                        source_age_ms = local_ts_ms - exchange_ts_ms
+                    if (
+                        exchange_ts_ms is not None
+                        and previous is not None
+                        and previous.exchange_ts_ms is not None
+                        and previous.local_monotonic_ns is not None
+                    ):
+                        source_progress_ms = exchange_ts_ms - previous.exchange_ts_ms
+                        receive_elapsed_ms = (request_end_ns - previous.local_monotonic_ns) / 1_000_000
+                        progress_skew_ms = source_progress_ms - receive_elapsed_ms
                         max_age_ms = getattr(self, "max_ticker_age_ms", 300_000)
-                        future_skew_ms = getattr(self, "max_future_skew_ms", 60_000)
-                        if source_age_ms < -future_skew_ms:
-                            self.quality_rejections += 1
-                            self.future_timestamp_rejections = getattr(self, "future_timestamp_rejections", 0) + 1
-                            venue_metrics["quality_rejections"] += 1
-                            continue
-                        if source_age_ms < 0:
-                            observation_status = "future_timestamp_within_tolerance_observation_only"
-                        elif source_age_ms > max_age_ms:
-                            observation_status = "stale_source_timestamp_observation_only"
+                        max_progress_skew_ms = getattr(self, "max_source_progress_skew_ms", 60_000)
+                        if progress_skew_ms < -max_age_ms:
+                            observation_status = "stale_source_timestamp_progress_observation_only"
                             self.stale_observations = getattr(self, "stale_observations", 0) + 1
+                        elif progress_skew_ms > max_progress_skew_ms:
+                            observation_status = "source_timestamp_progress_ahead_observation_only"
+                            self.source_progress_ahead_observations = getattr(self, "source_progress_ahead_observations", 0) + 1
                     if (
                         exchange_ts_ms is not None
                         and previous is not None
@@ -317,6 +322,7 @@ class MarketRadar:
                             request_duration_ms=round(request_duration_ms, 3),
                             timing_quality=timing_quality,
                             observation_status=observation_status,
+                            local_monotonic_ns=request_end_ns,
                         )
                     )
                     self.successful_observations += 1
@@ -342,12 +348,16 @@ class MarketRadar:
         return snapshots, leads
 
     def _previous_is_fresh(self, current: VenueSnapshot, previous: VenueSnapshot) -> bool:
-        """Reject derived returns across an excessive gap between observations."""
+        """Reject derived returns across an excessive receive-time gap."""
         max_gap_ms = getattr(self, "max_ticker_age_ms", 300_000)
-        if current.exchange_ts_ms is not None and previous.exchange_ts_ms is not None:
+        if current.local_monotonic_ns is None or previous.local_monotonic_ns is None:
+            # Older in-memory/test snapshots without monotonic receive markers may
+            # use same-venue source-time progression; never compare clock epochs.
+            if current.exchange_ts_ms is None or previous.exchange_ts_ms is None:
+                return False
             gap_ms = current.exchange_ts_ms - previous.exchange_ts_ms
         else:
-            gap_ms = current.local_ts_ms - previous.local_ts_ms
+            gap_ms = (current.local_monotonic_ns - previous.local_monotonic_ns) / 1_000_000
         return 0 <= gap_ms <= max_gap_ms
 
     def _pressure_from_previous(self, snapshots: list[VenueSnapshot]) -> dict[str, float]:
@@ -443,9 +453,9 @@ class MarketRadar:
             "metadata_errors": self.metadata_errors,
             "quality_rejections": self.quality_rejections,
             "stale_observations": getattr(self, "stale_observations", 0),
-            "future_timestamp_rejections": getattr(self, "future_timestamp_rejections", 0),
+            "source_progress_ahead_observations": getattr(self, "source_progress_ahead_observations", 0),
             "max_ticker_age_ms": getattr(self, "max_ticker_age_ms", 300_000),
-            "max_future_skew_ms": getattr(self, "max_future_skew_ms", 60_000),
+            "max_source_progress_skew_ms": getattr(self, "max_source_progress_skew_ms", 60_000),
             "persistence_batches": self.persistence_batches,
             "persistence_errors": self.persistence_errors,
             "last_observation_ms": self.last_observation_ms,
