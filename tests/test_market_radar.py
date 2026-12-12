@@ -315,7 +315,7 @@ def test_snapshot_rebaselines_after_gap_without_derived_pressure_or_leads():
         def fetch_ticker(self, _symbol):
             return {
                 "last": self.price, "bid": self.price - 0.1, "ask": self.price + 0.1,
-                "baseVolume": 12.0, "timestamp": 1_700_000_000_000,
+                "baseVolume": 12.0, "timestamp": 1_699_999_600_000,
             }
 
     radar = MarketRadar.__new__(MarketRadar)
@@ -342,7 +342,7 @@ def test_snapshot_rebaselines_after_gap_without_derived_pressure_or_leads():
     assert radar.last_pressure == {}
     assert leads == []
     assert all(
-        radar.previous[(venue, "BTC/USDT")].exchange_ts_ms == 1_700_000_000_000
+        radar.previous[(venue, "BTC/USDT")].exchange_ts_ms == 1_699_999_600_000
         for venue in ("binance", "okx")
     )
 
