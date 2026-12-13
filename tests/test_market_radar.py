@@ -115,6 +115,32 @@ class MarketRadarTests(unittest.TestCase):
         )
 
 
+
+    def test_boolean_exchange_timestamp_is_rejected(self) -> None:
+        class Client:
+            def fetch_ticker(self, _symbol):
+                return {
+                    "last": 100.0,
+                    "bid": 99.9,
+                    "ask": 100.1,
+                    "baseVolume": 12.0,
+                    "timestamp": True,
+                }
+
+        radar = MarketRadar.__new__(MarketRadar)
+        radar.clients = {"binance": Client()}
+        radar.symbols = ["BTC/USDT"]
+        radar.previous = {}
+        radar.last_pressure = {}
+        radar.quality_rejections = 0
+        radar._persist = lambda _snapshots, _leads: None
+
+        snapshots, leads = radar.snapshot()
+
+        self.assertEqual(snapshots, [])
+        self.assertEqual(leads, [])
+        self.assertEqual(radar.quality_rejections, 1)
+
     def test_ccxt_clients_receive_clamped_request_timeout(self) -> None:
         captured = {}
         load_markets_calls = []
