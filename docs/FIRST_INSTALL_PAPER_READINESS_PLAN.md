@@ -395,3 +395,38 @@ This checkpoint supersedes the earlier current-head status in Section 11. Sectio
 - GitHub still records zero submitted reviews and zero inline review threads. The CodeRabbit response says Draft PRs are not automatically reviewed; the owner's /review comment did not create a review submission.
 - No physical Windows 10 Home build 19045 acceptance is claimed. Backup, resource headroom, representative local PAPER operation, outage/recovery, stop/restart/reboot continuity and independent Learning Vault restore remain outstanding.
 - Keep PR #617 in Draft. No merge is authorized by this checkpoint. PAPER-only remains mandatory; no private credentials, LIVE, connector activation, automatic startup or unattended restart is authorized.
+
+
+## 13. Authoritative checkpoint — 13 December 2026, 21:40 UTC
+
+This checkpoint supersedes Sections 11 and 12 for current PR #617 status and artifact provenance. Those sections remain historical records.
+
+### Repository and PR state
+- Main remains at `12cc88ec6f741bce3d76dbcee57992fa118b70b2`; no PR #617 changes have been integrated.
+- PR #617 remains OPEN, Draft and mergeable. Branch: `fix/radar-ticker-temporal-quality-2026-12-11`.
+- Exact PR HEAD: `44cbff25d628fda133485bea2ad2a0aaabc4b45c`. The latest code-bearing commit remains `9fa94d563fc4c88e8a0a0b9c68a04262ffccad63`; HEAD `44cbff25` adds documentation only.
+- Six files changed. No submitted reviews and no inline review threads are recorded. The owner’s `/review` comment did not create an independent review submission.
+- No merge is authorized by this checkpoint. Keep the PR Draft pending independent review and explicit owner approval.
+
+### CI on exact PR HEAD 44cbff25
+All three relevant workflows completed successfully on this exact HEAD:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49128041300 | SUCCESS — 1,937 passed, 5 intentional skips, 101 subtests passed |
+| Trading engine PAPER smoke | 49128041217 | SUCCESS — 82 passed; compileall passed |
+| Windows EXE and Installer | 49128041303 | SUCCESS — both build-exe and build-installer jobs passed |
+
+Windows job `151124366336` completed PowerShell helper validation, native DPAPI validation, constrained-memory policy validation, connector worker OS resource boundary validation, adaptive resource sampling, EXE build and smoke test. Installer job `151124366533` completed previous-version installer build, upgrade installer build, install/upgrade/launch/health/uninstall and Learning Vault preservation smoke test, then uploaded the installer artifact.
+
+The five platform-specific pytest skips remain intentional and unchanged. Linux connector sandbox workflow was not triggered by this PR's paths and is not claimed as validated on this HEAD. Vercel is not counted as a code test.
+
+### Windows CI artifacts from run 49128041303
+- EXE ZIP: artifact ID `16681823301`, 65,994,107 bytes; GitHub artifact archive digest `sha256:ade664621db095a720750ebe8e17629a5ad75ec8adabd3a71936d4bcd65f5219`.
+- Installer ZIP: artifact ID `16682760696`, 365,529,797 bytes; GitHub artifact archive digest `sha256:c2f4b26b928ebde4ea2594b5ab60d4c043800e1b9550d837e505ac13ed3382e7`.
+- Both artifacts were produced from exact PR HEAD `44cbff25` and expire on 13 March 2027 at 15:29:55 UTC.
+- These digests identify the uploaded ZIP artifact archives, not the inner EXE or installer binaries. They are CI artifacts, not signed or publicly released production packages.
+
+### First-install decision
+**NOT READY for physical first installation.** Hosted Python, PAPER and Windows packaging validation are green, but independent code review and physical Windows 10 Home build 19045 acceptance remain outstanding. Required physical evidence includes a verified backup, manual install without autostart, resource measurements, representative public-data PAPER session, provider outage/recovery, stop/restart/reboot continuity and independent Learning Vault restore to a new destination. Keep automatic retention pruning disabled until physical restore succeeds.
+
+PAPER-only remains mandatory. No private exchange credentials, LIVE trading, third-party connector activation, automatic startup or unattended restart is authorized. Branch protection remains unchanged.
