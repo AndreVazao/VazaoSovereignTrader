@@ -1,6 +1,6 @@
 # VST First Install Readiness Plan
 
-**Status:** active release-readiness plan — hosted CI gates green on latest code-bearing commit `f3bafde4`; documentation-only PR #616 has no CI run on its current head; physical acceptance pending  
+**Status (13 December 2026):** PR #617 current HEAD `527f928420012dac38b88e1ff00c014565ffdc54` has successful Python, PAPER and Windows EXE/installer CI; independent review and physical Windows 10 acceptance remain pending  
 **Target:** first installable PAPER-only build before 25 December 2026  
 **Scope:** Windows 10 first installation, public market data, PAPER operation and real-machine acceptance  
 **Out of scope for this milestone:** LIVE trading, private exchange credentials, third-party connector activation and production connector supervisor deployment.
@@ -325,3 +325,43 @@ The five Python skips remain the known platform-specific skips listed in this pl
 
 ### Release decision
 **NOT READY for physical first installation.** PR #617 has green hosted validation but remains Draft pending independent review and explicit owner approval. Main has not been modified by this PR. Target Windows 10 Home build 19045 acceptance, real resource measurements, provider outage/recovery, reboot continuity and physical Learning Vault restore remain outstanding. Keep automatic retention pruning disabled until a physical restore drill succeeds.
+
+
+## 11. Authoritative checkpoint — 13 December 2026, 12:20 UTC
+
+This checkpoint supersedes earlier statements about the current PR #617 head, its workflow status and Windows artifacts. Earlier sections remain historical evidence only for their recorded SHAs.
+
+### Repository and pull request
+- main remains at 12cc88ec6f741bce3d76dbcee57992fa118b70b2; this PR has not changed main.
+- PR #617 remains OPEN, Draft and mergeable, based on main.
+- Branch: fix/radar-ticker-temporal-quality-2026-12-11.
+- Exact current PR HEAD: 527f928420012dac38b88e1ff00c014565ffdc54.
+- Six files are changed. Runtime code's latest code-bearing commit remains 9034ea3736d9c35683b8e364fe6d941aea016d13; the current HEAD also includes readiness/documentation updates.
+- No merge is authorized by this checkpoint. Keep the PR in Draft pending independent review and explicit owner approval.
+
+### Exact hosted CI on current HEAD 527f9284
+All three relevant workflows completed successfully on the exact current PR HEAD:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49042969553 | success — 1,936 passed, 5 intentional skips, 101 subtests passed |
+| Trading engine PAPER smoke | 49042969554 | success — 82 tests passed; compileall passed |
+| Windows EXE and Installer | 49042969567 | success — both build-exe and build-installer jobs passed |
+
+The Windows installer job completed the previous-version installer build, upgrade installer build, install/upgrade/launch/health/uninstall and Learning Vault preservation smoke test, then uploaded the artifact. The five Python skips remain platform-specific and intentional. The Linux connector sandbox workflow was not triggered by this PR's changed paths and is not claimed as validated on this HEAD. Vercel is not counted as a code test.
+
+### Current Windows CI artifacts
+Produced by Windows workflow run 49042969567 from current PR HEAD 527f9284:
+- EXE ZIP: artifact ID 16646351093, 65,992,843 bytes, SHA-256 74e29918e6d7a971be3108097847c0fb6ac19c2c14377eaa008a3e7f39b9dc44.
+- Installer ZIP: artifact ID 16645824469, 365,502,624 bytes, SHA-256 056b09b81db07f2ce6fe839c0ae139c2eae34a208630a89ed595c1bad4751cad.
+- Both artifacts expire on 12 March 2027 at 23:57:26 UTC.
+- These are GitHub Actions CI artifacts, not signed or publicly released production installers. Hosted Windows success is not physical acceptance on the target Windows 10 Home build 19045 machine.
+
+### Review state
+- The owner posted /review on 12 December. CodeRabbit's bot response says Draft PRs are not automatically reviewed by default.
+- As of this checkpoint, GitHub records zero submitted reviews and zero inline review threads. The request is not evidence that a review was completed.
+- The owner also posted a CI provenance refresh and requested correction of the stale checkpoint text. This section and the PR description now record the current evidence.
+
+### First-install decision
+NOT READY for physical first installation. Remaining gates include independent code review, backup of the actual target machine, Windows 10 physical install, constrained-memory/resource measurements, a representative local PAPER session, provider outage/recovery, stop/restart/reboot continuity, and an independent Learning Vault restore to a new destination. Keep automatic retention pruning disabled until physical restore succeeds.
+
+PAPER-only remains mandatory. No private exchange credentials, LIVE trading, third-party connector activation, automatic startup or unattended restart is authorized by this checkpoint. Branch protection remains unchanged.
