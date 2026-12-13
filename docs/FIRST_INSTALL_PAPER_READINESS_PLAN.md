@@ -1,6 +1,6 @@
 # VST First Install Readiness Plan
 
-**Status (13 December 2026):** PR #617 current HEAD `527f928420012dac38b88e1ff00c014565ffdc54` has successful Python, PAPER and Windows EXE/installer CI; independent review and physical Windows 10 acceptance remain pending  
+**Status (13 December 2026):** runtime code HEAD `9fa94d563fc4c88e8a0a0b9c68a04262ffccad63` has successful Python and PAPER CI; Windows EXE passed and installer lifecycle validation is still running; independent review and physical Windows 10 acceptance remain pending  
 **Target:** first installable PAPER-only build before 25 December 2026  
 **Scope:** Windows 10 first installation, public market data, PAPER operation and real-machine acceptance  
 **Out of scope for this milestone:** LIVE trading, private exchange credentials, third-party connector activation and production connector supervisor deployment.
@@ -365,3 +365,33 @@ Produced by Windows workflow run 49042969567 from current PR HEAD 527f9284:
 NOT READY for physical first installation. Remaining gates include independent code review, backup of the actual target machine, Windows 10 physical install, constrained-memory/resource measurements, a representative local PAPER session, provider outage/recovery, stop/restart/reboot continuity, and an independent Learning Vault restore to a new destination. Keep automatic retention pruning disabled until physical restore succeeds.
 
 PAPER-only remains mandatory. No private exchange credentials, LIVE trading, third-party connector activation, automatic startup or unattended restart is authorized by this checkpoint. Branch protection remains unchanged.
+
+
+## 12. Authoritative checkpoint — 13 December 2026, 15:32 UTC
+
+This checkpoint supersedes the earlier current-head status in Section 11. Section 11 remains historical evidence for the pre-hardening code head 9034ea37 and its CI run.
+
+### Current branch and code change
+- main remains at 12cc88ec6f741bce3d76dbcee57992fa118b70b2; no changes have been made to main.
+- PR #617 remains OPEN and Draft, based on main. Current runtime code HEAD: 9fa94d563fc4c88e8a0a0b9c68a04262ffccad63.
+- A manual code review found that Python bool values can convert to floats; True therefore could be interpreted as timestamp 1 ms. The Radar parser now explicitly rejects boolean ticker timestamps before numeric conversion.
+- Regression test added: test_boolean_exchange_timestamp_is_rejected. Code commit b3ae9c97ef7ec8d1311da1a85606a9daddffcb6e; test commit 9fa94d563fc4c88e8a0a0b9c68a04262ffccad63.
+- The change is limited to malformed timestamp validation. Public-data-only and PAPER-only boundaries are unchanged.
+
+### CI for exact runtime code HEAD 9fa94d56
+| Workflow/job | Run ID | Current result |
+|---|---:|---|
+| Python tests | 49127717464 | SUCCESS — 1,937 passed, 5 intentional skips, 101 subtests passed |
+| Trading engine PAPER smoke | 49127717493 | SUCCESS — 82 passed; compileall passed |
+| Windows EXE job | 49127717538 | SUCCESS — EXE build, smoke test and artifact upload passed |
+| Windows Installer job | 49127717538 | IN PROGRESS at checkpoint — previous-version installer build still running; upgrade and lifecycle/preservation smoke tests pending |
+
+### Current EXE artifact
+- Artifact ID 16681358516; 65,994,241 bytes; SHA-256 242debb94798dff82682bdefa31d0dad1717a2aec219b799f144c0c31da3cb2f.
+- Produced by run 49127717538 from runtime code HEAD 9fa94d56. It is a CI artifact, not a signed/public production release.
+- No installer artifact from this run was available at checkpoint time.
+
+### Review and release gate
+- GitHub still records zero submitted reviews and zero inline review threads. The CodeRabbit response says Draft PRs are not automatically reviewed; the owner's /review comment did not create a review submission.
+- No physical Windows 10 Home build 19045 acceptance is claimed. Backup, resource headroom, representative local PAPER operation, outage/recovery, stop/restart/reboot continuity and independent Learning Vault restore remain outstanding.
+- Keep PR #617 in Draft. No merge is authorized by this checkpoint. PAPER-only remains mandatory; no private credentials, LIVE, connector activation, automatic startup or unattended restart is authorized.
