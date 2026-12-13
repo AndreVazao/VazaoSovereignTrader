@@ -251,6 +251,8 @@ class MarketRadar:
                     volume = self._safe_float(ticker.get("baseVolume"))
                     exchange_ts = ticker.get("timestamp")
                     try:
+                        if isinstance(exchange_ts, bool):
+                            raise ValueError("ticker_timestamp_must_not_be_boolean")
                         timestamp_value = float(exchange_ts) if exchange_ts is not None else None
                         if timestamp_value is not None and (
                             not math.isfinite(timestamp_value) or not timestamp_value.is_integer()
