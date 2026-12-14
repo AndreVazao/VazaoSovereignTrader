@@ -1574,6 +1574,13 @@ class SovereignEngine:
                     if str(getattr(candidate, "name", "")) == healthy[0]
                 )
             self._paper_active_exchange = selected
+            if selected is not None:
+                # If a previously selected venue has degraded since preflight,
+                # move its symbol routes to a venue that passed this live probe.
+                for configured_symbol in self.config.get("symbols", []):
+                    current_route = (getattr(self, "_paper_exchange_by_symbol", {}) or {}).get(str(configured_symbol))
+                    if current_route is None or str(getattr(current_route, "name", "")) not in healthy:
+                        self._paper_exchange_by_symbol[str(configured_symbol)] = selected
             now = int(time.time())
             if healthy:
                 degraded = bool(unavailable)
