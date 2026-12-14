@@ -476,3 +476,73 @@ Hosted CI does not substitute for these physical results. Keep automatic retenti
 **NOT READY for operational first installation.** Independent review of PR #617 and all physical acceptance gates remain pending. No merge is authorized by this checkpoint.
 
 PAPER-only remains mandatory. No LIVE mode, private exchange credentials, real orders, transfers, third-party connector activation, autostart or unattended restart is authorized. Do not modify the physical PC until the owner is present and the read-only inventory and backup procedure is explicitly started.
+
+
+## 15. Authoritative checkpoint — 14 December 2026, PR #618 integrated / PR #619 active
+
+This checkpoint supersedes Sections 9–14 for the repository baseline, active first-install work and current release decision. Earlier sections remain historical evidence for their recorded SHAs only.
+
+### Repository baseline after PR #618
+- `main`: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`; PR #618 was merged at 2026-12-14 11:00:30 UTC.
+- The merged work includes isolated venue preflight, bounded PAPER diagnostics, Radar recovery, data-degradation/financial-safe-mode separation, persistent financial safety latch, authenticated proxy and custom CA support, proxy-secret redaction, and healthy-provider routing.
+- Python, PAPER and Windows baseline workflows succeeded on that exact main SHA. The associated installer SHA is pinned in the PR #619 checkpoint document; it must not be reused for a different build.
+
+### PR #619 — Windows PAPER physical acceptance
+- PR #619 is OPEN and Draft, based on the main SHA above. No merge is authorized.
+- Branch: `feat/windows-paper-physical-acceptance-checkpoint-2026-12-14`.
+- The PowerShell 5.1 orchestrator is an operator-driven install and measurement tool. It verifies baseline/installer provenance, inventories existing files and startup entries, creates a SHA-256 verified backup, enforces PAPER/observational-only/loopback configuration and rejects credential values.
+- Physical RAM minimum: 2.5 GiB. The pre-install and post-install available-RAM floor is 512 MiB, aligned with the target Windows 10 PC's historical ~656 MiB idle/~446 MiB under-load measurements. During the bounded PAPER session, target available RAM is >=450 MiB; the hard ceiling is below 300 MiB for six consecutive 10-second samples. The separate disk gate requires at least 2 GiB of free space after installation and source-bytes-plus-2-GiB headroom on the backup volume.
+- **Engine and API host are different lifecycle objects.** `POST /stop` stops the engine and workers and returns the engine to OFF/STOPPED; it does not stop Flask's local API host. The correct restart is authenticated `POST /start` on that same host. The orchestrator must not wait for the host EXE to exit, call `CloseMainWindow`, or start a second host on the same port.
+- The expected final state after the second stop is engine OFF, zero active VST workers, and the local API host retained for local status/control. The owner performs the reboot check manually; no service, scheduled task, Startup entry, unattended restart or forced termination is permitted.
+- A PAPER engine restart can be blocked by a persisted financial safety latch; that is a valid fail-closed result, not a reason to clear the latch.
+
+### CI and review status
+- Code-bearing HEAD `1c61c84b8e89c20caa77da9de186c2941f17f590`; current PR HEAD `5df4a358fe469864cc8fb3c8d57a780ad8c4e8ba` is a docs-only descendant:
+  - Python run [49297317069](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49297317069) — SUCCESS: 2,018 passed, 6 intentional platform/job skips, 101 subtests passed.
+  - Windows run [49297316930](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49297316930) — SUCCESS: PowerShell 5.1 parse and acceptance fixtures, DPAPI, constrained-memory PAPER policy, connector worker OS resource boundaries, adaptive resource sampling, EXE build/smoke, previous-version installer build, upgrade installer build, install/upgrade/launch/health/uninstall and Learning Vault SHA-256 preservation.
+  - EXE CI ZIP artifact ID `16754918758`, 66,009,605 bytes, SHA-256 `c9784e6cf4f8666e99ce4cee4662f4c199fc09c2f4158fcc00c38d73b1f040ba`.
+  - Installer CI ZIP artifact ID `16759685591`, 365,588,466 bytes, SHA-256 `0e23fdb558e29b36cecac745c4c013e8fb25173e2c28a861469551ea27f95da5`. The built installer executable in this PR run had SHA-256 `B846AD398065BC9C537324C22BAB3E496F2A59B2D2EBED621524DCCBF6F94DBF`. These are CI artifacts, not signed releases.
+- The baseline main PAPER smoke remains SUCCESS on main `17a5bc94`, run [49270884336](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884336); PR #619 changes the acceptance orchestrator/tests/docs, not the trading engine.
+- `security/snyk`: SUCCESS on current PR HEAD `5df4a358`. Vercel's status is a deployment-rate-limit failure and is not a code test.
+- CodeRabbit accepted the 512 MiB target-hardware preflight adjustment and its documentation correction is complete. All 16 original inline review threads are resolved. No human approval has been submitted. Keep PR #619 Draft.
+- The physical Windows 10 acceptance remains entirely unexecuted. Do not treat hosted CI as physical acceptance.
+
+### Learning Vault and connectors
+- The Learning Vault backup utility uses SQLite Online Backup API, verifies integrity and required tables, publishes a SHA-256 manifest without overwriting an existing recovery point, and restores only to a new destination. Automated retention pruning remains disabled until a physical restore drill succeeds.
+- Physical backup/restore on the target PC remains outstanding: verify the real vault, restore to a separate destination, confirm SQLite integrity, manifest/hash and record/event continuity.
+- The public connector registry currently uses trusted public-market-data adapters in process. The isolated worker has CPU/memory limits but is not a full filesystem/network sandbox. The manifest-backed Linux Bubblewrap launcher is not yet wired into the production registry. Do not activate untrusted third-party connectors until OS-enforced filesystem and egress policy, trust/revocation checks and owner approval are integrated.
+
+### Remaining first-install blockers
+1. Green Python, PAPER and Windows EXE/Installer workflows on the exact final PR #619 HEAD.
+2. Independent review of the final code and tests.
+3. Physical Windows 10 Home build 19045 acceptance: read-only inventory, verified backup, manual install, PAPER-only session, CPU/RAM/private-byte/disk evidence, provider outage/recovery, cooperative stop/restart and manual reboot check.
+4. Independent Learning Vault SQLite integrity and restore to a new destination.
+5. Formal release decision and signed release artifact. CI artifacts are not public signed releases.
+
+### Governance and safety
+- Issue #560 remains open for physical acceptance on the constrained target PC.
+- Issue #605 remains open. Live GitHub state reports `main.protected=false` and no repository rulesets; no governance settings were changed.
+- Android APK refresh, Linux release/installer integration, remote connectivity and longitudinal research evidence remain separate unfinished workstreams.
+- PAPER-only remains mandatory. No private exchange onboarding, LIVE, real orders, transfers, connector production activation, automatic promotion or unattended startup is authorized.
+
+### Release decision
+**NOT READY for merge or operational release.** The owner may begin the controlled physical-acceptance experiment only after pre-install gates pass: exact artifact provenance/hash, interactive approval, Windows 10, 2.5 GiB physical RAM, 512 MiB available RAM, no existing VST processes/autostart, sufficient backup-volume capacity, verified SHA-256 backup, supported in-root Learning Vault, and separate INSTALL PAPER approval. These entry gates do not authorize release. Merge and operational release remain blocked until the full post-install PAPER session, resource/cadence/recovery checks, cooperative stop/restart, reboot-without-autostart, independent Learning Vault restore drill, independent review and signed release requirements all pass. Keep PR #619 Draft and do not merge without explicit owner approval.
+
+
+### External checkout and artifact preservation gate
+The automated backup in PR #619 covers only `%LOCALAPPDATA%\VazaoSovereignTrader` and `%LOCALAPPDATA%\VazaoSovereignTraderData`. External VST source checkouts, untracked files and downloaded CI artifacts outside those roots are not silently assumed to be backed up. A custom `VST_VAULT_PATH` outside `%LOCALAPPDATA%\\VazaoSovereignTraderData` is rejected before mutation; the owner must separately back it up and migrate it into the supported data root before running this orchestrator. Before installation, the operator must separately inventory and SHA-256-backup each such location, or explicitly attest that no external roots exist. The script records that acknowledgement but does not claim to copy those external paths.
+
+### Local token setup
+The orchestrator requires the installed `scripts\ensure_windows_token.ps1` helper, asks for a separate `CONFIGURE LOCAL TOKEN` approval, preserves or creates only the per-user `VST_LOCAL_TOKEN`, and injects that value into the parent process environment only across the API-host `Start-Process` call, then restores the previous parent value immediately. The token is not an exchange credential and is never written to evidence. The API host must bind exactly to `127.0.0.1`; ambiguous `localhost`/IPv6 configurations are rejected.
+
+
+### Public Market Data supervisor lifecycle
+The acceptance script must manually start `VazaoSovereignTrader-MarketDataService.exe` after the PAPER engine starts, verify the supervisor health payload (`RUNNING`, all workers running/fresh, public-only flags), monitor it throughout the session, and use the packaged cooperative stop helper. The same supervisor is manually started again after the engine restart and stopped again before the final result. The API host remains alive; the supervisor and its child workers must be stopped. No Windows service, scheduled task or autostart is created.
+
+
+### Supervisor health freshness
+The supervisor health JSON is timestamped. Each manual supervisor start records a new UTC epoch and rejects any health snapshot older than that start, preventing a stale `STOPPED` or `RUNNING` file from satisfying startup/shutdown gates.
+
+
+### Separate physical-acceptance entry gates and release gates
+The script may begin the controlled installation after its pre-install gates and explicit `INSTALL PAPER` confirmation pass. This is permission to run the experiment, not evidence that the experiment succeeded. Post-install PAPER health, data cadence, resource budgets, supervisor lifecycle, engine stop/restart, manual reboot check, Learning Vault restore drill, independent review and release signing remain mandatory before merge or operational release.

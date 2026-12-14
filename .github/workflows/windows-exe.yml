@@ -42,6 +42,7 @@ jobs:
             "scripts/vst_local_backend_audit.ps1",
             "scripts/setup_windows.ps1",
             "scripts/ensure_windows_token.ps1",
+            "scripts/windows_paper_physical_acceptance.ps1",
             "scripts/stop_market_data_service.ps1",
             "scripts/smoke_windows_installed_market_data_service.ps1",
             "scripts/install_windows_autostart.ps1",
@@ -90,6 +91,26 @@ jobs:
           finally {
             [Environment]::SetEnvironmentVariable("VST_LOCAL_TOKEN", $previousToken, "User")
           }
+      - name: Parse acceptance orchestrator with Windows PowerShell 5.1
+        shell: pwsh
+        run: |
+          $windowsPowerShell = Join-Path $env:WINDIR "System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+          if (-not (Test-Path $windowsPowerShell)) { throw "Windows PowerShell 5.1 executable not found." }
+          $probe = Join-Path $env:RUNNER_TEMP "parse-vst-acceptance.ps1"
+          @'
+          param([string]$Path)
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List | Out-String | Write-Error
+            exit 1
+          }
+          Write-Host "Windows PowerShell 5.1 parser accepted the PAPER acceptance orchestrator."
+          '@ | Set-Content -LiteralPath $probe -Encoding UTF8
+          $orchestrator = (Resolve-Path "scripts\\windows_paper_physical_acceptance.ps1").Path
+          & $windowsPowerShell -NoProfile -ExecutionPolicy Bypass -File $probe $orchestrator
+          if ($LASTEXITCODE -ne 0) { throw "Windows PowerShell 5.1 rejected the PAPER acceptance orchestrator." }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -99,6 +120,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-pc.txt
           pip install pyinstaller pytest
+      - name: Execute Windows PowerShell 5.1 PAPER acceptance fixtures
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_windows_paper_acceptance_fixtures.py tests/test_windows_paper_physical_acceptance_orchestrator.py tests/test_windows10_paper_acceptance_checkpoint.py -q
       - name: Validate native DPAPI CurrentUser credential vault
         shell: pwsh
         run: |
