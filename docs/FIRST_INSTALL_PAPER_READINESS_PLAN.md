@@ -1,6 +1,6 @@
 # VST First Install Readiness Plan
 
-**Status:** active release-readiness plan — hosted CI gates green on latest code-bearing commit `f3bafde4`; documentation-only PR #616 has no CI run on its current head; physical acceptance pending  
+**Status (14 December 2026):** PR #617 HEAD `5dfbe1fa444cc3901dad4474a39abf6da4721461` has successful exact-head Python, PAPER and Windows EXE/Installer CI; independent review and physical Windows 10 acceptance remain pending  
 **Target:** first installable PAPER-only build before 25 December 2026  
 **Scope:** Windows 10 first installation, public market data, PAPER operation and real-machine acceptance  
 **Out of scope for this milestone:** LIVE trading, private exchange credentials, third-party connector activation and production connector supervisor deployment.
@@ -285,3 +285,194 @@ This section supersedes the repository/PR status statements in earlier sections.
 The first-install PAPER release remains **not ready for physical acceptance** until the target Windows 10 Home build 19045 has been backed up, installed and exercised under the documented PAPER-only procedure. The existing CI artifacts remain historical CI artifacts and must not be represented as signed/public releases or as a physical-machine acceptance result.
 
 No merge is authorized by this checkpoint. Keep PR #616 in Draft pending review and explicit owner approval. Do not change branch protection, activate third-party connectors, add private exchange credentials, enable LIVE, or enable automatic startup as part of this documentation task.
+
+
+
+## 10. Authoritative checkpoint — 12 December 2026, 20:05 UTC
+
+This checkpoint supersedes earlier repository, PR, workflow and artifact status snapshots. Historical records remain valid only for their recorded SHAs.
+
+### Repository and PR state
+- `main` remains at `12cc88ec6f741bce3d76dbcee57992fa118b70b2`, the merge commit for documentation-only PR #616.
+- PR #617, `fix(radar): enforce ticker timestamp quality`, remains OPEN and Draft: https://github.com/AndreVazao/VazaoSovereignTrader/pull/617.
+- Validated code-bearing PR head: `9034ea3736d9c35683b8e364fe6d941aea016d13`.
+- PR #617 changes five files: Radar temporal-quality logic, PAPER collector filtering, regression tests and Radar timing/data-quality documentation. No runtime change has been merged to main.
+- No independent CodeRabbit review or inline review threads are recorded. The CodeRabbit bot explicitly reports that the Draft PR was not reviewed automatically.
+
+### Exact hosted validation for code head 9034ea37
+All three relevant workflows completed successfully on the exact code-bearing head:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49018018300 | success — 1,936 passed, 5 intentional skips, 101 subtests passed |
+| Trading Engine PAPER smoke | 49018018297 | success — 82 tests passed; compileall passed |
+| Windows EXE and Installer | 49018018333 | success — both build-exe and build-installer jobs passed |
+
+The five Python skips remain the known platform-specific skips listed in this plan. No skips were removed.
+
+### Windows CI artifacts from run 49018018333
+- EXE ZIP: artifact ID `16634953897`, 65,995,043 bytes, SHA-256 `49b69fb5e319326492ea6db80b50e2a08bfecde29ec8fb405645ad03a1c7cf9d`.
+- Installer ZIP: artifact ID `16636172137`, 365,571,799 bytes, SHA-256 `9061695786e41750cf6308a28a16c7ef085a8cd5784039b83aa76bd232ea13f1`.
+- Both artifacts were produced from code head `9034ea37...`; they are GitHub Actions artifacts, not signed/public production releases.
+- The Windows workflow passed previous-version installation, upgrade, launch, health check, uninstall and Learning Vault preservation smoke tests. These are hosted Windows runner results, not physical target-PC acceptance.
+
+### PR #617 scope and safety
+- Rejects malformed, non-finite and fractional ticker timestamps.
+- Compares source timestamp progression with local monotonic receive intervals; it does not compare exchange timestamp epochs to the PC wall clock.
+- Excludes stale/ahead observations and excessive receive-time gaps from derived pressure and lead/lag calculations.
+- Filters observation-only Radar prices before the PAPER collector selects ticker prices.
+- Keeps the monotonic receive marker in memory only and omits it from persisted JSONL.
+- Public market-data reads only. PAPER-only posture unchanged; no private exchange credentials, order execution, LIVE mode or third-party connector activation.
+
+### Release decision
+**NOT READY for physical first installation.** PR #617 has green hosted validation but remains Draft pending independent review and explicit owner approval. Main has not been modified by this PR. Target Windows 10 Home build 19045 acceptance, real resource measurements, provider outage/recovery, reboot continuity and physical Learning Vault restore remain outstanding. Keep automatic retention pruning disabled until a physical restore drill succeeds.
+
+
+## 11. Authoritative checkpoint — 13 December 2026, 12:20 UTC
+
+This checkpoint supersedes earlier statements about the current PR #617 head, its workflow status and Windows artifacts. Earlier sections remain historical evidence only for their recorded SHAs.
+
+### Repository and pull request
+- main remains at 12cc88ec6f741bce3d76dbcee57992fa118b70b2; this PR has not changed main.
+- PR #617 remains OPEN, Draft and mergeable, based on main.
+- Branch: fix/radar-ticker-temporal-quality-2026-12-11.
+- Exact current PR HEAD: 527f928420012dac38b88e1ff00c014565ffdc54.
+- Six files are changed. Runtime code's latest code-bearing commit remains 9034ea3736d9c35683b8e364fe6d941aea016d13; the current HEAD also includes readiness/documentation updates.
+- No merge is authorized by this checkpoint. Keep the PR in Draft pending independent review and explicit owner approval.
+
+### Exact hosted CI on current HEAD 527f9284
+All three relevant workflows completed successfully on the exact current PR HEAD:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49042969553 | success — 1,936 passed, 5 intentional skips, 101 subtests passed |
+| Trading engine PAPER smoke | 49042969554 | success — 82 tests passed; compileall passed |
+| Windows EXE and Installer | 49042969567 | success — both build-exe and build-installer jobs passed |
+
+The Windows installer job completed the previous-version installer build, upgrade installer build, install/upgrade/launch/health/uninstall and Learning Vault preservation smoke test, then uploaded the artifact. The five Python skips remain platform-specific and intentional. The Linux connector sandbox workflow was not triggered by this PR's changed paths and is not claimed as validated on this HEAD. Vercel is not counted as a code test.
+
+### Current Windows CI artifacts
+Produced by Windows workflow run 49042969567 from current PR HEAD 527f9284:
+- EXE ZIP: artifact ID 16646351093, 65,992,843 bytes, SHA-256 74e29918e6d7a971be3108097847c0fb6ac19c2c14377eaa008a3e7f39b9dc44.
+- Installer ZIP: artifact ID 16645824469, 365,502,624 bytes, SHA-256 056b09b81db07f2ce6fe839c0ae139c2eae34a208630a89ed595c1bad4751cad.
+- Both artifacts expire on 12 March 2027 at 23:57:26 UTC.
+- These are GitHub Actions CI artifacts, not signed or publicly released production installers. Hosted Windows success is not physical acceptance on the target Windows 10 Home build 19045 machine.
+
+### Review state
+- The owner posted /review on 12 December. CodeRabbit's bot response says Draft PRs are not automatically reviewed by default.
+- As of this checkpoint, GitHub records zero submitted reviews and zero inline review threads. The request is not evidence that a review was completed.
+- The owner also posted a CI provenance refresh and requested correction of the stale checkpoint text. This section and the PR description now record the current evidence.
+
+### First-install decision
+NOT READY for physical first installation. Remaining gates include independent code review, backup of the actual target machine, Windows 10 physical install, constrained-memory/resource measurements, a representative local PAPER session, provider outage/recovery, stop/restart/reboot continuity, and an independent Learning Vault restore to a new destination. Keep automatic retention pruning disabled until physical restore succeeds.
+
+PAPER-only remains mandatory. No private exchange credentials, LIVE trading, third-party connector activation, automatic startup or unattended restart is authorized by this checkpoint. Branch protection remains unchanged.
+
+
+## 12. Authoritative checkpoint — 13 December 2026, 15:32 UTC
+
+This checkpoint supersedes the earlier current-head status in Section 11. Section 11 remains historical evidence for the pre-hardening code head 9034ea37 and its CI run.
+
+### Current branch and code change
+- main remains at 12cc88ec6f741bce3d76dbcee57992fa118b70b2; no changes have been made to main.
+- PR #617 remains OPEN and Draft, based on main. Current runtime code HEAD: 9fa94d563fc4c88e8a0a0b9c68a04262ffccad63.
+- A manual code review found that Python bool values can convert to floats; True therefore could be interpreted as timestamp 1 ms. The Radar parser now explicitly rejects boolean ticker timestamps before numeric conversion.
+- Regression test added: test_boolean_exchange_timestamp_is_rejected. Code commit b3ae9c97ef7ec8d1311da1a85606a9daddffcb6e; test commit 9fa94d563fc4c88e8a0a0b9c68a04262ffccad63.
+- The change is limited to malformed timestamp validation. Public-data-only and PAPER-only boundaries are unchanged.
+
+### CI for exact runtime code HEAD 9fa94d56
+| Workflow/job | Run ID | Current result |
+|---|---:|---|
+| Python tests | 49127717464 | SUCCESS — 1,937 passed, 5 intentional skips, 101 subtests passed |
+| Trading engine PAPER smoke | 49127717493 | SUCCESS — 82 passed; compileall passed |
+| Windows EXE job | 49127717538 | SUCCESS — EXE build, smoke test and artifact upload passed |
+| Windows Installer job | 49127717538 | IN PROGRESS at checkpoint — previous-version installer build still running; upgrade and lifecycle/preservation smoke tests pending |
+
+### Current EXE artifact
+- Artifact ID 16681358516; 65,994,241 bytes; SHA-256 242debb94798dff82682bdefa31d0dad1717a2aec219b799f144c0c31da3cb2f.
+- Produced by run 49127717538 from runtime code HEAD 9fa94d56. It is a CI artifact, not a signed/public production release.
+- No installer artifact from this run was available at checkpoint time.
+
+### Review and release gate
+- GitHub still records zero submitted reviews and zero inline review threads. The CodeRabbit response says Draft PRs are not automatically reviewed; the owner's /review comment did not create a review submission.
+- No physical Windows 10 Home build 19045 acceptance is claimed. Backup, resource headroom, representative local PAPER operation, outage/recovery, stop/restart/reboot continuity and independent Learning Vault restore remain outstanding.
+- Keep PR #617 in Draft. No merge is authorized by this checkpoint. PAPER-only remains mandatory; no private credentials, LIVE, connector activation, automatic startup or unattended restart is authorized.
+
+
+## 13. Authoritative checkpoint — 13 December 2026, 21:40 UTC
+
+This checkpoint supersedes Sections 11 and 12 for current PR #617 status and artifact provenance. Those sections remain historical records.
+
+### Repository and PR state
+- Main remains at `12cc88ec6f741bce3d76dbcee57992fa118b70b2`; no PR #617 changes have been integrated.
+- PR #617 remains OPEN, Draft and mergeable. Branch: `fix/radar-ticker-temporal-quality-2026-12-11`.
+- Exact PR HEAD: `44cbff25d628fda133485bea2ad2a0aaabc4b45c`. The latest code-bearing commit remains `9fa94d563fc4c88e8a0a0b9c68a04262ffccad63`; HEAD `44cbff25` adds documentation only.
+- Six files changed. No submitted reviews and no inline review threads are recorded. The owner’s `/review` comment did not create an independent review submission.
+- No merge is authorized by this checkpoint. Keep the PR Draft pending independent review and explicit owner approval.
+
+### CI on exact PR HEAD 44cbff25
+All three relevant workflows completed successfully on this exact HEAD:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49128041300 | SUCCESS — 1,937 passed, 5 intentional skips, 101 subtests passed |
+| Trading engine PAPER smoke | 49128041217 | SUCCESS — 82 passed; compileall passed |
+| Windows EXE and Installer | 49128041303 | SUCCESS — both build-exe and build-installer jobs passed |
+
+Windows job `151124366336` completed PowerShell helper validation, native DPAPI validation, constrained-memory policy validation, connector worker OS resource boundary validation, adaptive resource sampling, EXE build and smoke test. Installer job `151124366533` completed previous-version installer build, upgrade installer build, install/upgrade/launch/health/uninstall and Learning Vault preservation smoke test, then uploaded the installer artifact.
+
+The five platform-specific pytest skips remain intentional and unchanged. Linux connector sandbox workflow was not triggered by this PR's paths and is not claimed as validated on this HEAD. Vercel is not counted as a code test.
+
+### Windows CI artifacts from run 49128041303
+- EXE ZIP: artifact ID `16681823301`, 65,994,107 bytes; GitHub artifact archive digest `sha256:ade664621db095a720750ebe8e17629a5ad75ec8adabd3a71936d4bcd65f5219`.
+- Installer ZIP: artifact ID `16682760696`, 365,529,797 bytes; GitHub artifact archive digest `sha256:c2f4b26b928ebde4ea2594b5ab60d4c043800e1b9550d837e505ac13ed3382e7`.
+- Both artifacts were produced from exact PR HEAD `44cbff25` and expire on 13 March 2027 at 15:29:55 UTC.
+- These digests identify the uploaded ZIP artifact archives, not the inner EXE or installer binaries. They are CI artifacts, not signed or publicly released production packages.
+
+### First-install decision
+**NOT READY for physical first installation.** Hosted Python, PAPER and Windows packaging validation are green, but independent code review and physical Windows 10 Home build 19045 acceptance remain outstanding. Required physical evidence includes a verified backup, manual install without autostart, resource measurements, representative public-data PAPER session, provider outage/recovery, stop/restart/reboot continuity and independent Learning Vault restore to a new destination. Keep automatic retention pruning disabled until physical restore succeeds.
+
+PAPER-only remains mandatory. No private exchange credentials, LIVE trading, third-party connector activation, automatic startup or unattended restart is authorized. Branch protection remains unchanged.
+
+
+## 14. Authoritative checkpoint — 14 December 2026, 06:45 UTC
+
+This checkpoint supersedes Sections 11–13 for current repository, PR, CI and release status. Earlier sections remain historical evidence for their recorded SHAs only.
+
+### Repository and PR
+- `main`: `12cc88ec6f741bce3d76dbcee57992fa118b70b2`; the latest main commit is the documentation-only merge of PR #616.
+- PR #617 remains OPEN and Draft, based on the current main. Branch: `fix/radar-ticker-temporal-quality-2026-12-11`.
+- Exact PR HEAD: `5dfbe1fa444cc3901dad4474a39abf6da4721461`.
+- GitHub reports `mergeable=true`, `mergeable_state=clean`; this is not approval to merge.
+- GitHub records zero submitted reviews and zero inline review threads. The existing `/review` comment did not create an independent review.
+- The PR changes six files. Its runtime code-bearing commit remains `9fa94d563fc4c88e8a0a0b9c68a04262ffccad63`; later commits in the PR are documentation-only.
+
+### Exact hosted CI on HEAD 5dfbe1fa
+All relevant runs below were queried against the exact PR HEAD and completed successfully:
+| Workflow | Run ID | Result |
+|---|---:|---|
+| Python tests | 49167182584 | SUCCESS — 1,937 passed, 5 intentional platform skips, 101 subtests |
+| Trading Engine PAPER smoke | 49167182500 | SUCCESS — 82 passed; engine modules compiled |
+| Windows EXE and Installer | 49167182512 | SUCCESS — both jobs passed |
+
+The Windows EXE job passed PowerShell helper/token validation, native DPAPI CurrentUser vault checks, constrained-memory PAPER policy tests, connector-worker OS resource-boundary tests, adaptive resource sampling, EXE build and EXE health smoke. The installer job passed previous-version installation, in-place upgrade, PAPER health, uninstall, Learning Vault SHA-256 preservation and installed market-data supervisor lifecycle: start/RUNNING/STOPPED/restart/DEGRADED on slow workers/cooperative recovery/STOPPED.
+
+Windows artifacts from run 49167182512:
+- EXE ZIP artifact ID `16698098638`, 65,990,837 bytes; archive SHA-256 `82f4fe5965641017a6c3a9c5345852b89d3118b42793d51eaeaf0fe8fb0b7c57`.
+- Installer ZIP artifact ID `16698294767`, 365,556,343 bytes; archive SHA-256 `ae6a263fe15ea00f87accc822acdd24a67030bc8e9147dd06cd16c94dfc42b0b`.
+- Both expire 13 March 2027 at 21:37:16 UTC. Digests identify ZIP archives, not the inner EXE or installer binaries. These are CI artifacts, not signed/public production releases.
+
+The Linux connector sandbox workflow was not triggered by this PR's changed paths and is not claimed as validated on this HEAD. Vercel is not counted as a code test.
+
+### Physical acceptance — still NOT DONE
+The following remain unverified on the target Windows 10 Home build 19045 / approximately 3 GB RAM machine:
+1. Read-only pre-install inventory and verified SHA-256 backup of checkout, configuration, Learning Vault, artifacts and untracked files.
+2. Manual installation with autostart disabled.
+3. Representative public-data PAPER session with CPU, RAM, private working set and disk measurements.
+4. Provider freshness, outage and recovery behavior on the actual machine.
+5. Graceful stop, restart and continuity after a manual reboot.
+6. Independent Learning Vault backup and restore to a new destination, with hashes and database integrity verified.
+
+Hosted CI does not substitute for these physical results. Keep automatic retention pruning disabled until the independent physical restore drill succeeds.
+
+### Release and safety decision
+**NOT READY for operational first installation.** Independent review of PR #617 and all physical acceptance gates remain pending. No merge is authorized by this checkpoint.
+
+PAPER-only remains mandatory. No LIVE mode, private exchange credentials, real orders, transfers, third-party connector activation, autostart or unattended restart is authorized. Do not modify the physical PC until the owner is present and the read-only inventory and backup procedure is explicitly started.
