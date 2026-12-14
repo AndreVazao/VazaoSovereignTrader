@@ -193,3 +193,93 @@ def test_real_ccxt_fetch_uses_custom_ca_for_controlled_https_server(monkeypatch,
         server.server_close()
         thread.join(timeout=2)
         exchange.close()
+
+
+
+def test_public_market_data_adapter_uses_explicit_ccxt_transport(monkeypatch):
+    from PC_ENGINE.exchanges.public_market_data import CcxtPublicMarketDataAdapter
+
+    client = FakeCcxtExchange({})
+    monkeypatch.setattr(ccxt_module.ccxt, "binance", lambda _params: client, raising=False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://ambient.invalid:3128")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8081")
+
+    adapter = CcxtPublicMarketDataAdapter("binance")
+
+    assert adapter._client is client
+    assert client.session.trust_env is False
+    assert client.session.proxies["https"] == "http://127.0.0.1:8081"
+
+
+def test_derivatives_radar_uses_explicit_ccxt_transport(monkeypatch, tmp_path):
+    from PC_ENGINE.radar.derivatives_radar import DerivativesRadar
+
+    client = FakeCcxtExchange({})
+    client.has = {"fetchFundingRate": False, "fetchOpenInterest": False}
+    monkeypatch.setattr(ccxt_module.ccxt, "binance", lambda _params: client, raising=False)
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8082")
+
+    radar = DerivativesRadar(exchanges=["binance"], data_dir=tmp_path)
+    assert radar.collect("BTC/USDT", force=True) == []
+
+    assert client.session.trust_env is False
+    assert client.session.proxies["https"] == "http://127.0.0.1:8082"
+
+
+def test_public_market_data_bootstrap_configures_custom_factory_clients(monkeypatch, tmp_path):
+    from PC_ENGINE.radar.public_market_data_bootstrap import bootstrap_public_market_data
+
+    class BootstrapClient(FakeCcxtExchange):
+        def load_markets(self):
+            return {"BTC/USDT": {"symbol": "BTC/USDT", "active": True}}
+
+        def fetch_ticker(self, _symbol):
+            import time
+            return {"last": 100.0, "timestamp": time.time_ns() // 1_000_000}
+
+        def fetch_ohlcv(self, _symbol, timeframe, limit):
+            import time
+            base = time.time_ns() // 1_000_000 - limit * 60_000
+            return [[base + index * 60_000, 100, 101, 99, 100, 10] for index in range(limit)]
+
+    client = BootstrapClient({})
+    monkeypatch.setenv("HTTPS_PROXY", "http://ambient.invalid:3128")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8083")
+
+    report = bootstrap_public_market_data(
+        exchanges=["binance"],
+        symbols=["BTC/USDT"],
+        data_dir=tmp_path,
+        client_factory=lambda _name: client,
+        candle_limit=10,
+    )
+
+    assert report["status"] == "READY"
+    assert client.session.trust_env is False
+    assert client.session.proxies["https"] == "http://127.0.0.1:8083"
+    assert client.closed
+
+
+def test_invalid_ca_bundle_fails_with_sanitized_diagnostic(monkeypatch, tmp_path):
+    client = FakeCcxtExchange({})
+    invalid_ca = tmp_path / "not-a-ca.pem"
+    invalid_ca.write_text("this is not a PEM CA bundle", encoding="utf-8")
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(invalid_ca))
+
+    with pytest.raises(ValueError, match="not a readable CA bundle file") as error:
+        configure_ccxt_transport(client)
+
+    assert str(invalid_ca) not in str(error.value)
+    assert "this is not a PEM" not in str(error.value)
+
+
+def test_proxy_credentials_without_proxy_url_are_rejected_without_leaking_secrets(monkeypatch):
+    client = FakeCcxtExchange({})
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_USERNAME", "private-user")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "private-password")
+
+    with pytest.raises(ValueError, match="require VST_CCXT_HTTPS_PROXY") as error:
+        configure_ccxt_transport(client)
+
+    assert "private-user" not in str(error.value)
+    assert "private-password" not in str(error.value)
