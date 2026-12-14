@@ -140,6 +140,12 @@ function Get-Inventory {
         install_root = $install; data_root = $data
     }
 }
+function Test-OperatorApproval([string]$Value) {
+    return ($Value -ceq 'APPROVE PAPER INSTALL')
+}
+function Test-MinimumPhysicalRam([int64]$RamBytes) {
+    return ($RamBytes -ge 2560MB)
+}
 function Test-HealthPayload($Payload) {
     return ($null -ne $Payload -and [string]$Payload.service -ceq 'VazaoSovereignTrader' -and
         [string]$Payload.mode -ceq 'PAPER' -and $Payload.engine_running -eq $true)
@@ -324,13 +330,14 @@ $script:ValidatedEvidenceRoot = $null
 try {
     if (-not $Host.UI -or -not $Host.UI.RawUI) { throw 'Interactive console required; unattended invocation is prohibited.' }
     $approval = Read-Host 'Type exactly APPROVE PAPER INSTALL to inventory, back up and install this verified PAPER build'
-    Add-Gate 'operator_approval' ($approval -ceq 'APPROVE PAPER INSTALL') 'Explicit interactive approval required.'
-    $script:OperatorApproved = $true
+    $approvalAccepted = Test-OperatorApproval $approval
+    Add-Gate 'operator_approval' $approvalAccepted 'Explicit interactive approval required.'
+    $script:OperatorApproved = $approvalAccepted
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows is required.' }
     $os = Get-CimInstance Win32_OperatingSystem
     $cs = Get-CimInstance Win32_ComputerSystem
     Add-Gate 'windows_10' ($os.Caption -match 'Windows 10') ([string]$os.Caption)
-    Add-Gate 'minimum_ram' ([int64]$cs.TotalPhysicalMemory -ge 2560MB) ("RAM bytes: " + $cs.TotalPhysicalMemory + '; minimum 2.5 GiB for nominal 3 GB PCs.')
+    Add-Gate 'minimum_ram' (Test-MinimumPhysicalRam ([int64]$cs.TotalPhysicalMemory)) ("RAM bytes: " + $cs.TotalPhysicalMemory + '; minimum 2.5 GiB for nominal 3 GB PCs.')
     $evidenceFull = [IO.Path]::GetFullPath($EvidenceRoot).TrimEnd('\') + '\'
     foreach ($protectedRoot in @(
         (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader'),
