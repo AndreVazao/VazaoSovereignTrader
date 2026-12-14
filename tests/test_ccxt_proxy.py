@@ -45,3 +45,21 @@ def test_explicit_proxy_rejects_credentials_and_unsafe_urls(monkeypatch, proxy):
     monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", proxy)
     with pytest.raises(ValueError, match="without embedded credentials"):
         CcxtExchangeClient("binance", "", "", paper=True)
+
+
+
+def test_market_radar_clients_use_the_same_explicit_proxy(monkeypatch, tmp_path):
+    from PC_ENGINE.radar.market_radar import MarketRadar
+
+    client = FakeCcxtExchange({})
+    monkeypatch.setattr(ccxt_module.ccxt, "binance", lambda _params: client, raising=False)
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "https://127.0.0.1:8443")
+
+    radar = MarketRadar(exchanges=["binance"], symbols=["BTC/USDT"], data_dir=tmp_path)
+
+    assert client.session.trust_env is False
+    assert client.session.proxies == {
+        "http": "https://127.0.0.1:8443",
+        "https": "https://127.0.0.1:8443",
+    }
+    radar.close()
