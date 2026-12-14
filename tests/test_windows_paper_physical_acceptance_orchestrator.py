@@ -205,7 +205,7 @@ def test_windows_paper_acceptance_stop_uses_authenticated_api_and_runs_helper_tw
 def test_windows_paper_acceptance_evidence_requires_operator_approval():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "$script:OperatorApproved = $false" in script
-    assert "$script:OperatorApproved = $true" in script
+    assert "$script:OperatorApproved = $approvalAccepted" in script
     assert "if ($script:OperatorApproved) {" in script
 
 
