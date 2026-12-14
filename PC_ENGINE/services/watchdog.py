@@ -17,7 +17,7 @@ class Watchdog:
     @staticmethod
     def _safe_exception_reason(exc: Exception) -> str:
         # requests/urllib3 may include authenticated proxy URLs in exception text.
-        message = re.sub(r"(?i)(https?://)[^\\s/@]+@", r"\\1[redacted]@", str(exc))
+        message = re.sub(r"(?i)(https?://)[^\s/@]+@", r"\1[redacted]@", str(exc))
         return f"{type(exc).__name__}: {message}"
 
     def __init__(self, host: str = "8.8.8.8", port: int = 53, timeout: float = 3.0):
