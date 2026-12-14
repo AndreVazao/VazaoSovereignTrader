@@ -125,3 +125,10 @@ def test_windows_paper_acceptance_fail_closed_handler_is_safe_before_engine_star
     assert "$proc = $null\ntry {" in script
     assert "catch {" in script
     assert "finally {" in script
+
+
+def test_windows_paper_acceptance_checks_startup_folders_as_well_as_tasks_services_and_run_keys():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "startup_files" in script
+    assert "Programs\\Startup" in script
+    assert "startup_files).Count -eq 0" in script
