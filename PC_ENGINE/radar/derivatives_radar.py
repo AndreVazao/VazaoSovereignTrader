@@ -6,6 +6,8 @@ from pathlib import Path
 import time
 from typing import Any
 
+from PC_ENGINE.exchanges.ccxt_client import configure_ccxt_transport
+
 
 @dataclass(frozen=True)
 class DerivativeSnapshot:
@@ -76,7 +78,7 @@ class DerivativesRadar:
         for exchange_name in self.exchanges:
             try:
                 exchange_cls = getattr(ccxt, exchange_name)
-                exchange = exchange_cls({"enableRateLimit": True, "options": {"defaultType": "swap"}})
+                exchange = configure_ccxt_transport(exchange_cls({"enableRateLimit": True, "options": {"defaultType": "swap"}}))
                 if not exchange.has.get("fetchFundingRate") and not exchange.has.get("fetchOpenInterest"):
                     continue
                 funding = exchange.fetch_funding_rate(symbol) if exchange.has.get("fetchFundingRate") else {}
