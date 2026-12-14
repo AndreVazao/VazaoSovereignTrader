@@ -485,6 +485,7 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
 $proc = $null
 $marketDataServiceProc = $null
 $script:MarketDataServiceProcess = $null
+$script:MarketDataSupervisorLaunchedByThisRun = $false
 $hostLaunchedByThisRun = $false
 $marketDataSupervisorLaunchedByThisRun = $false
 $script:MarketDataServiceStartedAtMs = [int64]0
