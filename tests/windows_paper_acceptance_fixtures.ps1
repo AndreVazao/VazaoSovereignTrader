@@ -77,6 +77,12 @@ $validatedConfig = Assert-PaperConfig $configPath
 if ($validatedConfig.shutdown_budget_seconds -ne 60 -or $validatedConfig.stop_http_timeout_seconds -ne 75) {
     throw 'Configured engine shutdown budget was not converted to a bounded HTTP timeout with response slack.'
 }
+$defaultBudgetConfig = '{"mode":"PAPER","radar":{"observational_only":true},"autonomous_execution":{"allow_real":false,"auto_promote_real":false},"server":{"host":"127.0.0.1","port":8765}}'
+$defaultBudgetConfig | Set-Content -LiteralPath $configPath -Encoding UTF8
+$defaultBudget = Assert-PaperConfig $configPath
+if ($defaultBudget.shutdown_budget_seconds -ne 8 -or $defaultBudget.stop_http_timeout_seconds -ne 23) {
+    throw 'Missing optional fast_path/engine shutdown settings did not use safe defaults.'
+}
 $invalidConfig = '{"mode":"PAPER","radar":{"observational_only":"true"},"autonomous_execution":{"allow_real":"false","auto_promote_real":false},"server":{"host":"127.0.0.1","port":8765}}'
 $invalidConfig | Set-Content -LiteralPath $configPath -Encoding UTF8
 $typedBooleanRejected = $false

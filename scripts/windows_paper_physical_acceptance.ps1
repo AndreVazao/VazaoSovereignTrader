@@ -390,9 +390,12 @@ function Assert-PaperConfig([string]$Path) {
         $cfg.autonomous_execution.auto_promote_real -isnot [bool] -or $cfg.autonomous_execution.auto_promote_real -ne $false) {
         throw 'autonomous_execution.allow_real and auto_promote_real must be JSON boolean false values.'
     }
-    if ($null -ne $cfg.fast_path -and
-        ($cfg.fast_path.allow_real -isnot [bool] -or $cfg.fast_path.allow_real -ne $false)) {
-        throw 'fast_path.allow_real must be a JSON boolean false when fast_path is present.'
+    $fastPathConfig = Get-OptionalProperty $cfg 'fast_path'
+    if ($null -ne $fastPathConfig) {
+        $fastPathAllowReal = Get-OptionalProperty $fastPathConfig 'allow_real'
+        if ($fastPathAllowReal -isnot [bool] -or $fastPathAllowReal -ne $false) {
+            throw 'fast_path.allow_real must be a JSON boolean false when fast_path is present.'
+        }
     }
     if ($null -eq $cfg.server -or [string]$cfg.server.host -cne '127.0.0.1') {
         throw 'API server must bind exactly to 127.0.0.1; ambiguous localhost/IPv6 binding is not accepted.'
@@ -402,8 +405,10 @@ function Assert-PaperConfig([string]$Path) {
     if ($tokenEnvName -cne 'VST_LOCAL_TOKEN') { throw 'Only the packaged VST_LOCAL_TOKEN environment name is accepted.' }
     Assert-NoCredentialValues $cfg
     $configuredShutdown = 8.0
-    if ($null -ne $cfg.engine -and $null -ne $cfg.engine.shutdown_timeout_seconds) {
-        try { $configuredShutdown = [double]$cfg.engine.shutdown_timeout_seconds } catch { throw 'engine.shutdown_timeout_seconds must be numeric.' }
+    $engineConfig = Get-OptionalProperty $cfg 'engine'
+    $configuredShutdownValue = Get-OptionalProperty $engineConfig 'shutdown_timeout_seconds'
+    if ($null -ne $configuredShutdownValue) {
+        try { $configuredShutdown = [double]$configuredShutdownValue } catch { throw 'engine.shutdown_timeout_seconds must be numeric.' }
     }
     $effectiveShutdown = [Math]::Max(0.1, [Math]::Min(60.0, $configuredShutdown))
     $stopHttpTimeout = [int][Math]::Ceiling($effectiveShutdown + 15.0)
