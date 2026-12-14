@@ -215,6 +215,32 @@ class PaperMarketCollector:
         )
         self.thread.start()
 
+    def preflight_public_venues(self) -> tuple[list, dict]:
+        """Probe public venues without inheriting a prior collector stop signal.
+
+        After a completed stop the owned Radar has been closed. In that case use
+        a temporary Radar for preflight and close it again; a successful engine
+        start will construct its own fresh Radar in start().
+        """
+        probe_event = threading.Event()
+        if self._radar_closed:
+            probe_radar = MarketRadar(
+                exchanges=self.polling_exchanges,
+                symbols=self.symbols,
+                data_dir=str(self.data_dir),
+                request_timeout_ms=self.request_timeout_ms,
+                stop_event=probe_event,
+            )
+            try:
+                snapshots, _ = probe_radar.snapshot(stop_event=probe_event)
+                metrics = probe_radar.collection_metrics()
+            finally:
+                probe_radar.close()
+            return snapshots, metrics
+
+        snapshots, _ = self.radar.snapshot(stop_event=probe_event)
+        return snapshots, self.radar.collection_metrics()
+
     def stop(self, timeout_seconds: float | None = None) -> bool:
         """Stop collection within the supplied remaining global budget.
 
