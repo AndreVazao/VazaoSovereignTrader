@@ -230,6 +230,13 @@ def test_public_market_data_bootstrap_configures_custom_factory_clients(monkeypa
     from PC_ENGINE.radar.public_market_data_bootstrap import bootstrap_public_market_data
 
     class BootstrapClient(FakeCcxtExchange):
+        def __init__(self, params):
+            super().__init__(params)
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
         def load_markets(self):
             return {"BTC/USDT": {"symbol": "BTC/USDT", "active": True}}
 
