@@ -166,6 +166,15 @@ function Get-Inventory {
     $fileHashes = @()
     foreach ($root in @($install, $data)) {
         if (Test-Path -LiteralPath $root -PathType Container) {
+            $rootItem = Get-Item -LiteralPath $root -Force
+            if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Backup root is a reparse point and cannot be safely inventoried: $root"
+            }
+            $reparseDirectories = @(Get-ChildItem -LiteralPath $root -Directory -Recurse -Force -ErrorAction Stop |
+                Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 })
+            if ($reparseDirectories.Count -gt 0) {
+                throw "Backup root contains a junction/symlink; externalized data is not supported: $($reparseDirectories[0].FullName)"
+            }
             foreach ($f in @(Get-ChildItem -LiteralPath $root -File -Recurse -Force -ErrorAction Stop)) {
                 $fileHashes += [ordered]@{ path = $f.FullName; size = [int64]$f.Length
                     last_write_utc = $f.LastWriteTimeUtc.ToString('o')
