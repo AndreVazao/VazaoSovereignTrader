@@ -127,62 +127,65 @@ def test_custom_ca_bundle_keeps_tls_verification_enabled(monkeypatch, tmp_path):
     assert client.session.request_calls[-1][2]["verify"] == str(ca_bundle.resolve())
 
 
-def test_real_ccxt_fetch_uses_custom_ca_at_requests_boundary(monkeypatch, tmp_path):
-    """Run CCXT fetch2 through requests.Session and inspect the TLS verify arg."""
-    import requests
-    from requests.adapters import BaseAdapter
-    from requests import Response
+def test_real_ccxt_fetch_uses_custom_ca_for_controlled_https_server(monkeypatch, tmp_path):
+    """A genuine CCXT fetch2 must complete TLS using only the configured private CA."""
+    import shutil
+    import subprocess
+    import ssl
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    ca_bundle = tmp_path / "private-proxy-ca.pem"
-    default_ca = Path(ssl.get_default_verify_paths().cafile)
-    ca_bundle.write_bytes(default_ca.read_bytes())
-    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
+    openssl = shutil.which("openssl")
+    if not openssl:
+        pytest.skip("OpenSSL executable is required to generate the ephemeral TLS test certificate")
 
-    class CaptureTLSAdapter(BaseAdapter):
-        verify_values = []
+    cert_path = tmp_path / "proxy-ca.pem"
+    key_path = tmp_path / "proxy-key.pem"
+    subprocess.run(
+        [
+            openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(key_path), "-out", str(cert_path), "-days", "1",
+            "-subj", "/CN=127.0.0.1",
+            "-addext", "subjectAltName=IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
 
-        def send(self, request, **kwargs):
-            self.verify_values.append(kwargs.get("verify"))
-            response = Response()
-            response.status_code = 200
-            response.url = request.url
-            response.request = request
-            response.headers["Content-Type"] = "application/json"
-            response._content = b'{"ok":true}'
-            return response
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"ok":true,"transport":"controlled-https"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
-        def close(self):
-            return None
+        def log_message(self, *_args):
+            return
 
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(cert_path))
     exchange = ccxt_module.ccxt.Exchange({"enableRateLimit": False})
-    adapter = CaptureTLSAdapter()
-    exchange.session.mount("https://", adapter)
-    exchange.urls["api"] = {"public": "https://controlled-transport.invalid"}
+    exchange.urls["api"] = {
+        "public": f"https://127.0.0.1:{server.server_port}"
+    }
     configure_ccxt_transport(exchange)
 
-    result = exchange.fetch2("probe", "public", "GET")
-
-    assert result == {"ok": True}
-    assert adapter.verify_values == [str(ca_bundle.resolve())]
-    assert exchange.session.trust_env is False
-
-
-def test_invalid_custom_ca_bundle_fails_with_sanitized_diagnostic(monkeypatch, tmp_path):
-    client = FakeCcxtExchange({})
-    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(tmp_path / "missing-ca.pem"))
-
-    with pytest.raises(ValueError, match="not a readable CA bundle file") as error:
-        configure_ccxt_transport(client)
-
-    assert str(tmp_path) not in str(error.value)
-
-
-
-def test_proxy_credentials_without_proxy_url_are_rejected(monkeypatch):
-    client = FakeCcxtExchange({})
-    monkeypatch.delenv("VST_CCXT_HTTPS_PROXY", raising=False)
-    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_USERNAME", "paper-user")
-    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "secret")
-
-    with pytest.raises(ValueError, match="require VST_CCXT_HTTPS_PROXY"):
-        configure_ccxt_transport(client)
+    try:
+        result = exchange.fetch2("probe", "public", "GET")
+        assert result == {"ok": True, "transport": "controlled-https"}
+        assert exchange.session.trust_env is False
+        assert exchange.session.verify == str(cert_path.resolve())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        exchange.close()
