@@ -137,12 +137,13 @@ def test_stop_uses_one_global_timeout_budget_across_workers() -> None:
     engine.research_thread.join(timeout=1)
 
 
-def test_stop_never_clears_safe_mode_latch() -> None:
+def test_stop_reports_off_but_preserves_safe_mode_latch() -> None:
     engine = _engine(timeout=0.05, status="SAFE_MODE")
 
     engine.stop()
 
-    assert engine.state.status == "SAFE_MODE"
+    assert engine.state.status == "OFF"
+    assert engine.state.operational["safe_mode_latched"] is True
     assert engine.state.operational["shutdown"]["state"] == "STOPPED"
 
 
