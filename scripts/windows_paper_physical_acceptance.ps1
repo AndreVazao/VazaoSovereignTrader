@@ -183,7 +183,7 @@ function Assert-ExistingDataPreserved($Before, $After, [string]$ConfigPath) {
     foreach ($entry in @($After.file_hashes)) { $afterByPath[[string]$entry.path] = $entry }
     foreach ($entry in @($Before.file_hashes)) {
         $sourcePath = [string]$entry.path
-        $isPersistentData = $sourcePath.StartsWith($dataRoot + '\\', [System.StringComparison]::OrdinalIgnoreCase)
+        $isPersistentData = $sourcePath.StartsWith($dataRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)
         $isExistingConfig = $sourcePath -ieq $ConfigPath
         if (-not ($isPersistentData -or $isExistingConfig)) { continue }
         if (-not $afterByPath.ContainsKey($sourcePath)) {
