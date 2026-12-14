@@ -78,3 +78,10 @@ def test_windows_paper_acceptance_backup_is_compared_to_preinstall_source_manife
     assert "Backup does not match the pre-mutation source inventory" in script
     assert "sourceFile.sha256" in script
     assert "sourceFile.size" in script
+
+
+def test_windows_paper_acceptance_config_handles_optional_sections_without_weakening_required_gates():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Get-OptionalProperty" in script
+    assert "Get-OptionalProperty $cfg 'credentials'" in script
+    assert "$cfg.autonomous_execution.allow_real -ne $false" in script
