@@ -118,3 +118,10 @@ def test_windows_paper_acceptance_requires_no_auto_launch_and_zero_workers_after
     assert "no_auto_launch_after_install" in script
     assert "remainingAfterStop.Count -eq 0" in script
     assert "remainingAfterRestart.Count -eq 0" in script
+
+
+def test_windows_paper_acceptance_fail_closed_handler_is_safe_before_engine_start():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$proc = $null\ntry {" in script
+    assert "catch {" in script
+    assert "finally {" in script
