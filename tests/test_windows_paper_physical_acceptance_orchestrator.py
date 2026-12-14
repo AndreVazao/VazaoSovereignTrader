@@ -195,7 +195,7 @@ def test_windows_paper_acceptance_rejects_raw_private_and_key_fields():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "private.?key" in script
     assert "|private|" in script
-    assert "key($|[_-])" in script
+    assert "|key|" in script
     assert "|credential)" in script
 
 
