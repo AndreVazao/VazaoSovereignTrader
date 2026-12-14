@@ -64,3 +64,10 @@ def test_windows_paper_acceptance_orchestrator_records_bounded_resource_and_cade
         "EvidenceRoot",
     ):
         assert required in script
+
+
+def test_windows_paper_acceptance_backup_destination_cannot_be_inside_source_data_roots():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Documents\\VST-PAPER-Acceptance" in script
+    assert "Evidence/backup destination must be outside" in script
+    assert "VazaoSovereignTraderData" in script
