@@ -114,7 +114,7 @@ def test_close_keeps_learning_memory_open_until_all_workers_exit() -> None:
 def test_stop_uses_one_global_timeout_budget_across_workers() -> None:
     import time
 
-    engine = _engine(timeout=0.08)
+    engine = _engine(timeout=0.1)
     release = threading.Event()
     engine.thread = threading.Thread(target=lambda: release.wait(5), name="slow-engine", daemon=True)
     engine.research_thread = threading.Thread(target=lambda: release.wait(5), name="slow-research", daemon=True)
@@ -127,7 +127,7 @@ def test_stop_uses_one_global_timeout_budget_across_workers() -> None:
     assert elapsed < 0.25
     assert engine.state.status == "STOPPING"
     shutdown = engine.state.operational["shutdown"]
-    assert shutdown["timeout_seconds"] == 0.08
+    assert shutdown["timeout_seconds"] == 0.1
     assert shutdown["budget_exhausted"] is True
     assert shutdown["elapsed_seconds"] < 0.25
     assert shutdown["active_workers"] == ["engine", "research"]
