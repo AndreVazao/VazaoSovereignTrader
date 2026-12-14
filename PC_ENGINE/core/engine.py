@@ -1074,21 +1074,22 @@ class SovereignEngine:
                     snapshots, _ = radar.snapshot(stop_event=threading.Event())
                     metrics = radar.collection_metrics() if callable(getattr(radar, "collection_metrics", None)) else {}
                 usable_statuses = {"usable_for_descriptive_analysis_only", "usable"}
+                adapters = dict(getattr(self, "_paper_public_exchange_adapters", {}) or {})
                 healthy_by_symbol: dict[str, set[str]] = {}
                 for snapshot in snapshots:
                     venue = str(snapshot.exchange)
                     symbol = str(snapshot.symbol)
                     if getattr(snapshot, "observation_status", "usable") not in usable_statuses:
                         continue
-                    if getattr(self, "_paper_public_exchange_adapters", None) and venue not in self._paper_public_exchange_adapters:
+                    if adapters and venue not in adapters:
                         continue
                     healthy_by_symbol.setdefault(symbol, set()).add(venue)
                 healthy_venues = sorted({venue for venues in healthy_by_symbol.values() for venue in venues})
                 self._paper_exchange_by_symbol = {}
                 for symbol, venues in healthy_by_symbol.items():
-                    selected_venue = next((name for name in sorted(venues) if name in self._paper_public_exchange_adapters), None)
+                    selected_venue = next((name for name in sorted(venues) if name in adapters), None)
                     if selected_venue is not None:
-                        self._paper_exchange_by_symbol[symbol] = self._paper_public_exchange_adapters[selected_venue]
+                        self._paper_exchange_by_symbol[symbol] = adapters[selected_venue]
                 uncovered_symbols = [
                     str(symbol) for symbol in self.config.get("symbols", [])
                     if str(symbol) not in self._paper_exchange_by_symbol
