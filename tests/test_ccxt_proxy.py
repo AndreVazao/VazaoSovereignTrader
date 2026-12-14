@@ -196,10 +196,13 @@ def test_real_ccxt_fetch_uses_custom_ca_for_controlled_https_server(monkeypatch,
 
 
 
-def test_public_market_data_adapter_uses_explicit_ccxt_transport(monkeypatch):
+def test_public_market_data_adapter_uses_explicit_ccxt_transport(monkeypatch, tmp_path):
     from PC_ENGINE.exchanges.public_market_data import CcxtPublicMarketDataAdapter
 
     client = FakeCcxtExchange({})
+    ca_bundle = tmp_path / "adapter-ca.pem"
+    ca_bundle.write_bytes(Path(ssl.get_default_verify_paths().cafile).read_bytes())
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
     monkeypatch.setattr(ccxt_module.ccxt, "binance", lambda _params: client, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "http://ambient.invalid:3128")
     monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8081")
@@ -209,6 +212,8 @@ def test_public_market_data_adapter_uses_explicit_ccxt_transport(monkeypatch):
     assert adapter._client is client
     assert client.session.trust_env is False
     assert client.session.proxies["https"] == "http://127.0.0.1:8081"
+    client.session.request("GET", "https://exchange.invalid", verify=True)
+    assert client.session.request_calls[-1][2]["verify"] == str(ca_bundle.resolve())
 
 
 def test_derivatives_radar_uses_explicit_ccxt_transport(monkeypatch, tmp_path):
@@ -216,6 +221,9 @@ def test_derivatives_radar_uses_explicit_ccxt_transport(monkeypatch, tmp_path):
 
     client = FakeCcxtExchange({})
     client.has = {"fetchFundingRate": False, "fetchOpenInterest": False}
+    ca_bundle = tmp_path / "derivatives-ca.pem"
+    ca_bundle.write_bytes(Path(ssl.get_default_verify_paths().cafile).read_bytes())
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
     monkeypatch.setattr(ccxt_module.ccxt, "binance", lambda _params: client, raising=False)
     monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8082")
 
@@ -224,6 +232,8 @@ def test_derivatives_radar_uses_explicit_ccxt_transport(monkeypatch, tmp_path):
 
     assert client.session.trust_env is False
     assert client.session.proxies["https"] == "http://127.0.0.1:8082"
+    client.session.request("GET", "https://exchange.invalid", verify=True)
+    assert client.session.request_calls[-1][2]["verify"] == str(ca_bundle.resolve())
 
 
 def test_public_market_data_bootstrap_configures_custom_factory_clients(monkeypatch, tmp_path):
@@ -250,6 +260,9 @@ def test_public_market_data_bootstrap_configures_custom_factory_clients(monkeypa
             return [[base + index * 60_000, 100, 101, 99, 100, 10] for index in range(limit)]
 
     client = BootstrapClient({})
+    ca_bundle = tmp_path / "bootstrap-ca.pem"
+    ca_bundle.write_bytes(Path(ssl.get_default_verify_paths().cafile).read_bytes())
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
     monkeypatch.setenv("HTTPS_PROXY", "http://ambient.invalid:3128")
     monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8083")
 
@@ -264,6 +277,8 @@ def test_public_market_data_bootstrap_configures_custom_factory_clients(monkeypa
     assert report["status"] == "READY"
     assert client.session.trust_env is False
     assert client.session.proxies["https"] == "http://127.0.0.1:8083"
+    client.session.request("GET", "https://exchange.invalid", verify=True)
+    assert client.session.request_calls[-1][2]["verify"] == str(ca_bundle.resolve())
     assert client.closed
 
 
