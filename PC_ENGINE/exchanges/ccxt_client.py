@@ -10,6 +10,34 @@ import ccxt
 from .base import ExchangeClient
 
 
+def configure_ccxt_transport(client):
+    """Apply VST's explicit proxy without importing ambient process credentials."""
+    session = getattr(client, "session", None)
+    if session is not None and hasattr(session, "trust_env"):
+        session.trust_env = False
+    explicit_proxy = os.getenv("VST_CCXT_HTTPS_PROXY", "").strip()
+    if not explicit_proxy:
+        return client
+    try:
+        parsed_proxy = urlsplit(explicit_proxy)
+        valid_proxy = (
+            parsed_proxy.scheme in {"http", "https"}
+            and bool(parsed_proxy.hostname)
+            and parsed_proxy.username is None
+            and parsed_proxy.password is None
+            and not parsed_proxy.query
+            and not parsed_proxy.fragment
+        )
+    except ValueError:
+        valid_proxy = False
+    if not valid_proxy:
+        raise ValueError("VST_CCXT_HTTPS_PROXY must be an http(s) proxy URL without embedded credentials, query, or fragment")
+    if session is None or not isinstance(getattr(session, "proxies", None), dict):
+        raise RuntimeError("CCXT session does not expose an explicit proxy mapping")
+    session.proxies.update({"http": explicit_proxy, "https": explicit_proxy})
+    return client
+
+
 class CcxtExchangeClient(ExchangeClient):
     def __init__(
         self,
@@ -30,28 +58,7 @@ class CcxtExchangeClient(ExchangeClient):
         }
         if key and private:
             params.update({"apiKey": key, "secret": private})
-        self.client = exchange_cls(params)
-        # Do not inherit ambient HTTP(S)_PROXY or .netrc settings. A deliberate,
-        # credential-free VST proxy can be supplied explicitly without enabling
-        # requests.Session.trust_env or weakening destination TLS verification.
-        session = getattr(self.client, "session", None)
-        if session is not None and hasattr(session, "trust_env"):
-            session.trust_env = False
-        explicit_proxy = os.getenv("VST_CCXT_HTTPS_PROXY", "").strip()
-        if explicit_proxy:
-            parsed_proxy = urlsplit(explicit_proxy)
-            if (
-                parsed_proxy.scheme not in {"http", "https"}
-                or not parsed_proxy.hostname
-                or parsed_proxy.username is not None
-                or parsed_proxy.password is not None
-                or parsed_proxy.query
-                or parsed_proxy.fragment
-            ):
-                raise ValueError("VST_CCXT_HTTPS_PROXY must be an http(s) proxy URL without embedded credentials, query, or fragment")
-            if session is None or not isinstance(getattr(session, "proxies", None), dict):
-                raise RuntimeError("CCXT session does not expose an explicit proxy mapping")
-            session.proxies.update({"http": explicit_proxy, "https": explicit_proxy})
+        self.client = configure_ccxt_transport(exchange_cls(params))
         self._public_market_lock = threading.Lock()
         self._public_markets_loaded = bool(getattr(self.client, "markets", None))
         # PAPER startup must remain deterministic and offline. Market metadata is loaded lazily
