@@ -335,7 +335,7 @@ def test_windows_paper_acceptance_rejects_external_vault_and_backups_effective_v
 
 def test_windows_paper_acceptance_cleanup_never_stops_preexisting_processes():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
-    assert "$hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun" in script
+    assert "$hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun" in script
     assert "if ($hostLaunchedByThisRun -and $apiBaseUri" in script
     assert "if ($marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun)" in script
     assert "Shutdown is unconfirmed. Verify engine and supervisor are OFF" in script

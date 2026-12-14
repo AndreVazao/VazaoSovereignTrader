@@ -855,7 +855,8 @@ try {
 }
 catch {
     try {
-        if ($hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun) {
+        if ($hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun) {
+            if ($hostLaunchedByThisRun) { $script:Evidence.failure_cleanup_api_stop = [ordered]@{ confirmed = $false; error_type = 'not_attempted' } }
             if ($hostLaunchedByThisRun -and $apiBaseUri -and $apiToken -and $proc -and -not $proc.HasExited) {
                 try {
                     $cleanupStop = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken ([int]$script:Evidence.paper_config.stop_http_timeout_seconds)
