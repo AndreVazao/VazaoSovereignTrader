@@ -339,12 +339,12 @@ class SovereignEngine:
             # A sync worker failure is operational telemetry only; local trading remains independent.
             self.state.shared_intelligence.update({"state": "DEGRADED", "error": type(exc).__name__})
 
-    def _stop_shared_intelligence(self) -> None:
+    def _stop_shared_intelligence(self, timeout_seconds: float = 2.0) -> None:
         worker = self.shared_intelligence_worker
         if worker is None:
             return
-        worker.stop()
-        self.state.shared_intelligence.update({"state": "STOPPED", "bootstrap": bool(worker.bootstrap_done), "last_result": dict(worker.last_result)})
+        worker.stop(timeout_seconds=timeout_seconds)
+        self.state.shared_intelligence.update({"state": "STOPPED" if not (worker.thread and worker.thread.is_alive()) else "STOPPING", "bootstrap": bool(worker.bootstrap_done), "last_result": dict(worker.last_result)})
 
     @staticmethod
     def _startup_mode(configured_mode: str) -> str:
@@ -966,10 +966,62 @@ class SovereignEngine:
         runtime_config["mode"] = self.mode
         checker = PreflightChecker(runtime_config, self.rules)
         result = checker.run(self.exchanges)
-        payload = {"ok": result.ok, "errors": result.errors, "warnings": result.warnings}
+        payload = {
+            "ok": result.ok,
+            "errors": list(result.errors),
+            "warnings": list(result.warnings),
+            "venue_health": dict(getattr(result, "venue_health", {}) or {}),
+        }
+
+        # PAPER public-data venues are independent. A failed configured exchange
+        # must not suppress healthy venues owned by the observational Radar.
+        # Probe only when the configured exchange preflight has no usable venue;
+        # REAL mode retains the original strict preflight contract.
+        if (
+            self.mode == "PAPER"
+            and not payload["ok"]
+            and bool(self.config.get("symbols"))
+            and getattr(self, "paper_collector", None) is not None
+        ):
+            try:
+                radar = self.paper_collector.radar
+                snapshots, _ = radar.snapshot()
+                usable_statuses = {"usable_for_descriptive_analysis_only", "usable"}
+                healthy_venues = sorted({
+                    str(snapshot.exchange)
+                    for snapshot in snapshots
+                    if getattr(snapshot, "observation_status", "usable") in usable_statuses
+                })
+                radar_cfg = dict(self.config.get("radar", {}))
+                required_venues = max(1, min(10, int(radar_cfg.get("min_healthy_venues", 1))))
+                metrics = radar.collection_metrics() if callable(getattr(radar, "collection_metrics", None)) else {}
+                payload["paper_public_data"] = {
+                    "source": "paper_market_collector_radar",
+                    "healthy_venues": healthy_venues,
+                    "required_venues": required_venues,
+                    "venue_metrics": metrics.get("venues", {}) if isinstance(metrics, dict) else {},
+                    "private_account_access": False,
+                    "order_authority": False,
+                }
+                if len(healthy_venues) >= required_venues:
+                    payload["warnings"].extend(payload["errors"])
+                    payload["warnings"].append(
+                        "configured exchange preflight degraded; PAPER continues using healthy public Radar venues"
+                    )
+                    payload["errors"] = []
+                    payload["ok"] = True
+                else:
+                    payload["errors"].append(
+                        f"insufficient healthy PAPER public venues: {len(healthy_venues)} available, {required_venues} required"
+                    )
+            except Exception as exc:
+                payload["errors"].append(
+                    f"PAPER public Radar preflight failed: {type(exc).__name__}: {exc}"
+                )
+
         with self.lock:
             self.state.preflight = payload
-        self.preflight_done = result.ok
+        self.preflight_done = bool(payload["ok"])
         self.log("PREFLIGHT_DONE", payload)
         return payload
 
@@ -1051,31 +1103,51 @@ class SovereignEngine:
         return {"status": "OFF", "active_workers": []}
 
     def stop(self) -> None:
-        """Request shutdown and report STOPPING until every producer has exited."""
+        """Request shutdown under one global join budget; never terminate producers."""
+        timeout = self._shutdown_timeout()
+        started_monotonic = time.monotonic()
+        deadline_monotonic = started_monotonic + timeout
+        requested_at = time.time()
+
+        def remaining_seconds() -> float:
+            return max(0.0, deadline_monotonic - time.monotonic())
+
+        # Signal every producer before waiting for any one of them.
         self.stop_event.set()
         self.research_stop_event.set()
-        self._stop_shared_intelligence()
-        if self.paper_collector is not None:
+        collector = self.paper_collector
+        if collector is not None:
             self.connector_registry_ready = False
-            self.paper_collector.stop()
+            collector.stop_event.set()
+        shared_worker = self.shared_intelligence_worker
+        if shared_worker is not None:
+            shared_worker.stop_event.set()
+
+        if collector is not None:
+            collector.stop(timeout_seconds=remaining_seconds())
+        self._stop_shared_intelligence(timeout_seconds=remaining_seconds())
 
         current = threading.current_thread()
-        timeout = self._shutdown_timeout()
         for worker in (self.thread, self.research_thread):
             if worker is not None and worker.is_alive() and worker is not current:
-                worker.join(timeout=timeout)
+                worker.join(timeout=remaining_seconds())
 
         active = self._active_worker_names()
+        elapsed = max(0.0, time.monotonic() - started_monotonic)
+        budget_exhausted = bool(active and remaining_seconds() <= 0.0)
         with self.lock:
             # Stopping workers is allowed from SAFE_MODE, but stopping must never
             # clear the safety latch. Only recover_from_safe_mode() may exit it.
             if self.state.status != "SAFE_MODE":
                 self.state.status = "STOPPING" if active else "OFF"
-            self.state.paper_collector = self.paper_collector.snapshot() if self.paper_collector else {"running": False}
+            self.state.paper_collector = collector.snapshot() if collector else {"running": False}
             self.state.operational["shutdown"] = {
                 "state": "STOPPING" if active else "STOPPED",
                 "active_workers": active,
                 "timeout_seconds": timeout,
+                "requested_at": requested_at,
+                "elapsed_seconds": round(elapsed, 3),
+                "budget_exhausted": budget_exhausted,
                 "checked_at": time.time(),
             }
         self._publish_observer_snapshot()
@@ -1083,6 +1155,8 @@ class SovereignEngine:
         self.log("ENGINE_STOPPING" if active else "ENGINE_STOPPED", {
             "active_workers": active,
             "timeout_seconds": timeout,
+            "elapsed_seconds": round(elapsed, 3),
+            "budget_exhausted": budget_exhausted,
         })
 
     def close(self) -> bool:
