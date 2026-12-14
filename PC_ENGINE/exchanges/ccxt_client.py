@@ -21,13 +21,15 @@ def redact_transport_secrets(value: object) -> str:
 def configure_ccxt_transport(client):
     """Configure an explicit CCXT proxy and optional private CA without ambient env trust."""
     session = getattr(client, "session", None)
-    if session is None or not hasattr(session, "trust_env"):
-        raise RuntimeError("CCXT requests session is unavailable for explicit transport configuration")
-    session.trust_env = False
-
     explicit_proxy = os.getenv("VST_CCXT_HTTPS_PROXY", "").strip()
     username = os.getenv("VST_CCXT_HTTPS_PROXY_USERNAME", "")
     password = os.getenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "")
+    ca_bundle = os.getenv("VST_CCXT_CA_BUNDLE", "").strip()
+    if session is None or not hasattr(session, "trust_env"):
+        if explicit_proxy or username or password or ca_bundle:
+            raise RuntimeError("CCXT requests session is unavailable for explicit transport configuration")
+        return client
+    session.trust_env = False
     if bool(username) != bool(password):
         raise ValueError("proxy authentication requires both VST_CCXT_HTTPS_PROXY_USERNAME and VST_CCXT_HTTPS_PROXY_PASSWORD")
     if (username or password) and not explicit_proxy:
@@ -61,7 +63,6 @@ def configure_ccxt_transport(client):
             proxy_url = f"{parsed_proxy.scheme}://{quote(username, safe='')}:{quote(password, safe='')}@{authority}"
         session.proxies.update({"http": proxy_url, "https": proxy_url})
 
-    ca_bundle = os.getenv("VST_CCXT_CA_BUNDLE", "").strip()
     if ca_bundle:
         ca_path = Path(ca_bundle).expanduser()
         try:
