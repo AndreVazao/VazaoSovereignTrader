@@ -156,3 +156,19 @@ def test_paper_start_without_any_public_venue_is_held_without_financial_latch():
     assert engine.state.status == "OFF"
     assert engine.state.operational["paper_market_data"]["action"] == "HOLD_NO_PUBLIC_DATA"
     assert engine.state.operational.get("safe_mode_latched", False) is False
+
+
+
+def test_partial_paper_data_degradation_holds_new_entries_but_not_runtime():
+    engine = _paper_engine({"binance": False, "bingx": True, "coinbase": True, "okx": True})
+    assert engine._watchdog_gate(engine.exchanges["binance"]) is True
+
+    assert engine._paper_degraded_entry_hold() is True
+    assert engine.state.status == "RUNNING"
+
+
+def test_full_healthy_paper_venues_do_not_force_degraded_entry_hold():
+    engine = _paper_engine({"binance": True, "bingx": True, "coinbase": True, "okx": True})
+    assert engine._watchdog_gate(engine.exchanges["binance"]) is True
+
+    assert engine._paper_degraded_entry_hold() is False
