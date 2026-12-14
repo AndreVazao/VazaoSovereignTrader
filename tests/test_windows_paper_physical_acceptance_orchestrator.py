@@ -298,3 +298,44 @@ def test_windows_paper_acceptance_starts_and_stops_public_market_data_supervisor
     assert "public_market_data_supervisor_running" in script
     assert "restart_public_market_data_supervisor_running" in script
     assert "restart_public_market_data_supervisor_stopped" in script
+
+
+def test_windows_paper_acceptance_requires_typed_paper_authority_booleans_and_shutdown_budget():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "observational_only -isnot [bool]" in script
+    assert "allow_real -isnot [bool]" in script
+    assert "auto_promote_real -isnot [bool]" in script
+    assert "fast_path.allow_real must be a JSON boolean false" in script
+    assert "shutdown_budget_seconds" in script
+    assert "stop_http_timeout_seconds" in script
+
+
+def test_windows_paper_acceptance_scopes_token_to_child_and_restores_parent_environment():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$previousProcessToken" in script
+    assert "SetEnvironmentVariable($tokenEnvName, $apiToken, 'Process')" in script
+    assert "SetEnvironmentVariable($tokenEnvName, $previousProcessToken, 'Process')" in script
+    assert "Start-Process -FilePath $engine" in script
+
+
+def test_windows_paper_acceptance_uses_monotonic_session_and_post_install_disk_gate():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "[Diagnostics.Stopwatch]::StartNew()" in script
+    assert "$sessionStopwatch.Elapsed.TotalMinutes -lt $SessionMinutes" in script
+    assert "post_install_free_disk" in script
+
+
+def test_windows_paper_acceptance_rejects_external_vault_and_backups_effective_vault():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Get-EffectiveVaultPath" in script
+    assert "VST_VAULT_PATH" in script
+    assert "outside the backed-up LOCALAPPDATA data root" in script
+    assert "effective_learning_vault_backed_up" in script
+
+
+def test_windows_paper_acceptance_cleanup_never_stops_preexisting_processes():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun" in script
+    assert "if ($hostLaunchedByThisRun -and $apiBaseUri" in script
+    assert "if ($marketDataSupervisorLaunchedByThisRun)" in script
+    assert "Shutdown is unconfirmed. Verify engine and supervisor are OFF" in script

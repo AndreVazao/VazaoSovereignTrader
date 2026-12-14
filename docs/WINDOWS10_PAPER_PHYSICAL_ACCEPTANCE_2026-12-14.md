@@ -93,7 +93,7 @@ Generate/preserve only the local VST control token with the packaged helper. It 
 
 ### Gate 5 — controlled start and PAPER session
 
-Start the installed engine explicitly as the Windows user. Read the API port from `server.port`; prove the loopback port is free before each start. Verify the complete `GET /health` body (`service=VazaoSovereignTrader`, `mode=PAPER`, `engine_running=true`) on initial start and restart, not merely HTTP 200. Verify that no REAL execution path or order submission is attempted.
+Start the installed engine explicitly as the Windows user. Read the API port from `server.port`; prove the loopback port is free only before the initial API-host launch. For the same-host restart, verify the retained host responds and reports engine OFF before authenticated `POST /start`; do not test for a free port on restart. Verify the complete `GET /health` body (`service=VazaoSovereignTrader`, `mode=PAPER`, `engine_running=true`) on initial start and restart, not merely HTTP 200. Verify that no REAL execution path or order submission is attempted.
 
 Keep the first acceptance session bounded: 30 minutes initially, then extend only if all resource and data-quality gates remain PASS. Record UTC start/end, process tree, data timestamps, venue/symbol health, collector request counts, polling cadence, errors, skipped symbols and resource samples.
 
@@ -120,8 +120,10 @@ Learning must be evidence-driven and PAPER-only. Record database row/event count
 
 ### Stop, restart and reboot
 
+The API host remains alive after engine stop to support local status and same-host restart. Only engine workers and the separately launched public Market Data supervisor are stopped cooperatively. No window-close fallback is permitted.
+
 - Stop via authenticated `POST /stop` using the configured local VST token in the `X-Token` header (never record the token), then invoke `stop_market_data_service.ps1` on both stop cycles.
-- `CloseMainWindow()` is only a cooperative fallback if the API stop does not close the process. Never force-kill.
+- If authenticated `POST /stop` does not confirm OFF, STOPPED and zero workers within the configured shutdown budget, record FAIL and retain the API host for local control. Do not call `CloseMainWindow()` and never force-kill.
 - PASS only when shutdown reports OFF, zero active workers, elapsed time within configured budget, and no new writes after stop.
 - Restart manually once; confirm PAPER mode and vault continuity. A persistent financial safety latch must remain latched; operational no-data HOLD must not become a financial latch.
 - Reboot test: ensure no VST process starts automatically after Windows login. Verify no VST scheduled task/service/startup entry. The operator may manually start after reboot and re-check PAPER status.
@@ -129,7 +131,7 @@ Learning must be evidence-driven and PAPER-only. Record database row/event count
 
 ### Learning Vault backup/restore drill
 
-Before restore, stop all VST writers and verify zero active workers. Preserve the current vault as a separate rollback copy. Verify backup manifest SHA-256 and SQLite integrity/schema. Restore to a staging path first, verify integrity and expected record/event counts, then perform a controlled restore only if the destination is empty or explicitly backed up. Re-hash restored files and compare with the manifest. Restart PAPER and verify continuity. Never overwrite a non-empty vault silently; never restore while workers are active.
+Before restore, stop all VST writers and verify zero active workers. Preserve the current vault as a separate rollback copy. Verify backup manifest SHA-256 and SQLite integrity/schema. Restore only to a separate, new, empty staging destination that is not the live vault. Verify integrity and expected record/event counts there, and re-hash restored files against the manifest. This drill must never replace or write into the live vault. Any live-vault replacement is a separate recovery procedure requiring separate explicit owner approval, a verified rollback copy and all writers stopped.
 
 ### PASS / FAIL
 
@@ -197,3 +199,9 @@ No Windows service, scheduled task, Startup entry, unattended restart or force-k
 
 
 The supervisor's `market_data_service_health.json` timestamp must be newer than the corresponding manual process start. Stale health files from a previous run cannot satisfy the new RUNNING or STOPPED gates.
+
+
+### Resource and install entry gates
+The controlled experiment may begin only after pre-install checks pass: Windows 10, at least 2.5 GiB physical RAM, at least 2 GiB available RAM, no existing VST processes/autostart, verified backup capacity and SHA-256 backup, supported Learning Vault path, exact installer provenance/hash, and separate interactive `INSTALL PAPER` confirmation. These gates authorize only the experiment; they do not authorize merge or operational release.
+
+The installer is copied to a unique controlled evidence staging directory, re-hashed, marked read-only and held open with read sharing while the process is launched. The engine is not started until the post-install inventory confirms at least 2 GiB remains free on the system drive.

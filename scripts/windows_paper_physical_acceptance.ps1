@@ -143,6 +143,19 @@ function Get-StartupInventory {
     }
     return [ordered]@{ scheduled_tasks = $tasks; services = $services; run_entries = $runKeys; startup_files = $startupFiles }
 }
+function Get-EffectiveVaultPath {
+    $override = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'Process')
+    if ([string]::IsNullOrWhiteSpace($override)) { $override = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'User') }
+    if ([string]::IsNullOrWhiteSpace($override)) { $override = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'Machine') }
+    $dataRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
+    if ([string]::IsNullOrWhiteSpace($override)) { return (Join-Path $dataRoot 'vault') }
+    $resolved = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($override))
+    $dataFull = [IO.Path]::GetFullPath($dataRoot).TrimEnd('\') + '\'
+    if (-not $resolved.StartsWith($dataFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'VST_VAULT_PATH points outside the backed-up LOCALAPPDATA data root. External vault overrides are unsupported by this acceptance script; back up and migrate them separately before retrying.'
+    }
+    return $resolved
+}
 function Get-Inventory {
     $os = Get-CimInstance Win32_OperatingSystem
     $cs = Get-CimInstance Win32_ComputerSystem
@@ -172,6 +185,7 @@ function Get-Inventory {
         startup = Get-StartupInventory
         file_hashes = $fileHashes
         install_root = $install; data_root = $data
+        effective_vault_path = Get-EffectiveVaultPath
     }
 }
 function Test-OperatorApproval([string]$Value) {
@@ -342,9 +356,10 @@ function Invoke-AuthenticatedEngineStart([string]$BaseUri, [string]$Token) {
     }
     return $response
 }
-function Invoke-AuthenticatedEngineStop([string]$BaseUri, [string]$Token) {
+function Invoke-AuthenticatedEngineStop([string]$BaseUri, [string]$Token, [int]$TimeoutSec = 20) {
     if ([string]::IsNullOrWhiteSpace($Token)) { throw 'Local VST API token unavailable.' }
-    $response = Invoke-RestMethod -Method Post -Uri ($BaseUri.TrimEnd('/') + '/stop') -Headers @{ 'X-Token' = $Token } -TimeoutSec 15
+    $boundedTimeout = [Math]::Max(10, [Math]::Min(75, $TimeoutSec))
+    $response = Invoke-RestMethod -Method Post -Uri ($BaseUri.TrimEnd('/') + '/stop') -Headers @{ 'X-Token' = $Token } -TimeoutSec $boundedTimeout
     if ($null -eq $response -or $response.ok -ne $true -or
         [string]$response.status -cne 'OFF' -or [string]$response.shutdown_state -cne 'STOPPED' -or
         @($response.active_workers).Count -ne 0) {
@@ -356,16 +371,17 @@ function Assert-PaperConfig([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing local config: $Path" }
     $cfg = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
     if ([string]$cfg.mode -ne 'PAPER') { throw 'Config mode must be explicitly PAPER.' }
-    if ($null -eq $cfg.radar -or $cfg.radar.observational_only -ne $true) {
-        throw 'radar.observational_only must be explicitly true.'
+    if ($null -eq $cfg.radar -or $cfg.radar.observational_only -isnot [bool] -or $cfg.radar.observational_only -ne $true) {
+        throw 'radar.observational_only must be a JSON boolean true.'
     }
     if ($null -eq $cfg.autonomous_execution -or
-        $cfg.autonomous_execution.allow_real -ne $false -or
-        $cfg.autonomous_execution.auto_promote_real -ne $false) {
-        throw 'Real execution and automatic promotion must both be explicitly false.'
+        $cfg.autonomous_execution.allow_real -isnot [bool] -or $cfg.autonomous_execution.allow_real -ne $false -or
+        $cfg.autonomous_execution.auto_promote_real -isnot [bool] -or $cfg.autonomous_execution.auto_promote_real -ne $false) {
+        throw 'autonomous_execution.allow_real and auto_promote_real must be JSON boolean false values.'
     }
-    if ($cfg.fast_path -and $cfg.fast_path.allow_real -ne $false) {
-        throw 'fast_path.allow_real must be explicitly false.'
+    if ($null -ne $cfg.fast_path -and
+        ($cfg.fast_path.allow_real -isnot [bool] -or $cfg.fast_path.allow_real -ne $false)) {
+        throw 'fast_path.allow_real must be a JSON boolean false when fast_path is present.'
     }
     if ($null -eq $cfg.server -or [string]$cfg.server.host -cne '127.0.0.1') {
         throw 'API server must bind exactly to 127.0.0.1; ambiguous localhost/IPv6 binding is not accepted.'
@@ -374,11 +390,18 @@ function Assert-PaperConfig([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($tokenEnvName)) { $tokenEnvName = 'VST_LOCAL_TOKEN' }
     if ($tokenEnvName -cne 'VST_LOCAL_TOKEN') { throw 'Only the packaged VST_LOCAL_TOKEN environment name is accepted.' }
     Assert-NoCredentialValues $cfg
+    $configuredShutdown = 8.0
+    if ($null -ne $cfg.engine -and $null -ne $cfg.engine.shutdown_timeout_seconds) {
+        try { $configuredShutdown = [double]$cfg.engine.shutdown_timeout_seconds } catch { throw 'engine.shutdown_timeout_seconds must be numeric.' }
+    }
+    $effectiveShutdown = [Math]::Max(0.1, [Math]::Min(60.0, $configuredShutdown))
+    $stopHttpTimeout = [int][Math]::Ceiling($effectiveShutdown + 15.0)
     $port = [int](Get-OptionalProperty $cfg.server 'port')
     if ($port -lt 1 -or $port -gt 65535) { throw 'Configured API server port must be between 1 and 65535.' }
     return [ordered]@{ mode = 'PAPER'; observational_only = $true; allow_real = $false
         auto_promote_real = $false; loopback_only = $true; api_port = $port
-        token_env_name = $tokenEnvName; credential_values_exported = $false }
+        token_env_name = $tokenEnvName; credential_values_exported = $false
+        shutdown_budget_seconds = $effectiveShutdown; stop_http_timeout_seconds = $stopHttpTimeout }
 }
 function Assert-ExistingDataPreserved($Before, $After, [string]$ConfigPath) {
     $dataRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
@@ -459,6 +482,8 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
 }
 $proc = $null
 $marketDataServiceProc = $null
+$hostLaunchedByThisRun = $false
+$marketDataSupervisorLaunchedByThisRun = $false
 $script:MarketDataServiceStartedAtMs = [int64]0
 $apiBaseUri = $null
 $apiToken = $null
@@ -490,6 +515,8 @@ try {
     $pre = Get-Inventory
     $script:Evidence.pre_install_inventory = $pre
     Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
+    $effectiveVault = [string]$pre.effective_vault_path
+    Add-Gate 'effective_learning_vault_backed_up' ($effectiveVault.StartsWith([IO.Path]::GetFullPath($pre.data_root).TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) 'Effective Learning Vault is inside the recursively inventoried and SHA-256-backed-up persistent data root; external overrides fail closed.'
     Add-Gate 'no_running_vst_processes' (@($pre.processes).Count -eq 0) 'Existing VST writers must be stopped before backup.'
     $availableRamBytes = [int64]$pre.hardware.available_ram_bytes
     Add-Gate 'minimum_available_ram' (Test-MinimumAvailableRam $availableRamBytes) ("At least 2 GiB available RAM required before installation; measured bytes: " + $availableRamBytes)
@@ -526,11 +553,26 @@ try {
     }
     $actualHash = Get-Sha256 $resolvedInstaller
     Add-Gate 'installer_sha256' ($actualHash -eq $PinnedInstallerSha256 -and $actualHash -eq $ExpectedInstallerSha256.ToUpperInvariant()) 'Exact local installer SHA-256 must match CI provenance.'
-    $script:Evidence.installer = [ordered]@{ filename = [IO.Path]::GetFileName($resolvedInstaller)
-        sha256 = $actualHash; baseline_sha = $ExpectedBaselineSha.ToLowerInvariant() }
+    $stagingRoot = Join-Path $EvidenceRoot 'verified-installer'
+    if (Test-Path -LiteralPath $stagingRoot) { throw 'Verified installer staging directory already exists; refusing reuse.' }
+    New-Item -ItemType Directory -Path $stagingRoot -ErrorAction Stop | Out-Null
+    $stagedInstaller = Join-Path $stagingRoot ([IO.Path]::GetFileName($resolvedInstaller))
+    Copy-Item -LiteralPath $resolvedInstaller -Destination $stagedInstaller -ErrorAction Stop
+    $stagedHash = Get-Sha256 $stagedInstaller
+    Add-Gate 'staged_installer_sha256' ($stagedHash -eq $actualHash) 'Controlled staged installer copy matches the verified source SHA-256.'
+    (Get-Item -LiteralPath $stagedInstaller).IsReadOnly = $true
+    $script:Evidence.installer = [ordered]@{ filename = [IO.Path]::GetFileName($stagedInstaller)
+        sha256 = $stagedHash; source_sha256 = $actualHash; baseline_sha = $ExpectedBaselineSha.ToLowerInvariant() }
     $continue = Read-Host 'Backup and installer gates passed. Type INSTALL PAPER to launch the interactive installer'
     Add-Gate 'install_confirmation' ($continue -ceq 'INSTALL PAPER') 'Separate confirmation required immediately before installation.'
-    $installer = Start-Process -FilePath $resolvedInstaller -PassThru -Wait
+    $installerLock = $null
+    try {
+        $installerLock = [System.IO.File]::Open($stagedInstaller, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        if ((Get-Sha256 $stagedInstaller) -ne $stagedHash) { throw 'Staged installer changed after final verification.' }
+        $installer = Start-Process -FilePath $stagedInstaller -PassThru -Wait
+    } finally {
+        if ($installerLock) { $installerLock.Dispose() }
+    }
     Add-Gate 'installer_exit' ($installer.ExitCode -eq 0) ("Installer exit code: " + $installer.ExitCode)
     $installRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader'
     $engine = Join-Path $installRoot 'VazaoSovereignTrader.exe'
@@ -548,8 +590,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Local VST token helper failed.' }
     $apiToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'User')
     if ([string]::IsNullOrWhiteSpace($apiToken) -or $apiToken.Length -lt 32) { throw 'Configured local API token is missing or shorter than 32 characters.' }
-    [Environment]::SetEnvironmentVariable($tokenEnvName, $apiToken, 'Process')
-    Add-Gate 'local_token_ready' $true 'A strong per-user VST_LOCAL_TOKEN is available to the child API host; value is not recorded.'
+    $previousProcessToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'Process')
+    Add-Gate 'local_token_ready' $true 'A strong per-user VST_LOCAL_TOKEN is available; it is injected only into the API-host child environment and never recorded.'
     Add-Gate 'paper_config' $true 'Explicit PAPER, observational-only, no real authority, loopback and no credential values.'
     $post = Get-Inventory
     Assert-ExistingDataPreserved $pre $post $configPath
@@ -559,10 +601,17 @@ try {
         @($post.startup.startup_files).Count -eq 0) 'No VST autostart artifacts.'
     Add-Gate 'no_auto_launch_after_install' (@($post.processes).Count -eq 0) 'Installer did not launch VST automatically.'
     $script:Evidence.post_install_inventory = $post
+    Add-Gate 'post_install_free_disk' ([int64]$post.hardware.system_drive_free_bytes -ge 2GB) ("At least 2 GiB must remain on the system drive before engine start; measured bytes: " + $post.hardware.system_drive_free_bytes)
     $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
     Add-Gate 'stop_helper_available' (Test-Path -LiteralPath $stopScript -PathType Leaf) 'Packaged cooperative market-data stop helper is required for both stop cycles.'
     Assert-PortAvailable $apiPort
-    $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
+    try {
+        [Environment]::SetEnvironmentVariable($tokenEnvName, $apiToken, 'Process')
+        $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
+        $hostLaunchedByThisRun = $true
+    } finally {
+        [Environment]::SetEnvironmentVariable($tokenEnvName, $previousProcessToken, 'Process')
+    }
     $healthUri = "$apiBaseUri/health"
     $apiReady = $false
     $initialHealthPayload = $null
@@ -607,13 +656,14 @@ try {
     $marketDataHealthPath = Join-Path $marketDataRoot 'market_data_service_health.json'
     $cadencePath = Join-Path $marketDataRoot 'radar\market_data_health.json'
     $marketDataServiceProc = Start-MarketDataService $installRoot $marketDataRoot
+    $marketDataSupervisorLaunchedByThisRun = $true
     Add-Gate 'public_market_data_supervisor_running' ($null -ne $marketDataServiceProc -and -not $marketDataServiceProc.HasExited) 'Manual supervisor start confirms all public workers healthy and PAPER-only.'
     $script:Evidence.market_data_supervisor = [ordered]@{
         initial_pid = [int]$marketDataServiceProc.Id
         initial_status = 'RUNNING'
         health_path = $marketDataHealthPath
     }
-    $deadline = (Get-Date).AddMinutes($SessionMinutes)
+    $sessionStopwatch = [Diagnostics.Stopwatch]::StartNew()
     $lastCpuByPid = @{}
     foreach ($item in @(Get-VstProcessObjects)) { $lastCpuByPid[[string]$item.Id] = $item.TotalProcessorTime.TotalSeconds }
     $sessionStartedUtc = [DateTime]::UtcNow
@@ -624,7 +674,7 @@ try {
     $highPrivateSamples = 0
     $lowRamSamples = 0
     $highCpuSamples = 0
-    while ([DateTime]::UtcNow -lt $deadline) {
+    while ($sessionStopwatch.Elapsed.TotalMinutes -lt $SessionMinutes) {
         Start-Sleep -Seconds 10
         $proc.Refresh()
         if ($proc.HasExited) { throw "API host exited during PAPER session: $($proc.ExitCode)" }
@@ -684,7 +734,7 @@ try {
     $script:Evidence.stop_api_requested = $false
     $stopResult = $null
     try {
-        $stopResult = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken
+        $stopResult = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken ([int]$script:Evidence.paper_config.stop_http_timeout_seconds)
         $script:Evidence.stop_api_requested = $true
         $script:Evidence.stop_api_result = [ordered]@{
             status = [string]$stopResult.status
@@ -747,7 +797,7 @@ try {
     $script:Evidence.restart_stop_api_requested = $false
     $restartStopResult = $null
     try {
-        $restartStopResult = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken
+        $restartStopResult = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken ([int]$script:Evidence.paper_config.stop_http_timeout_seconds)
         $script:Evidence.restart_stop_api_requested = $true
         $script:Evidence.restart_stop_api_result = [ordered]@{
             status = [string]$restartStopResult.status
@@ -787,25 +837,31 @@ try {
 }
 catch {
     try {
-        $cleanupWorkers = @(Get-VstWorkerProcessObjects)
-        if (($proc -and -not $proc.HasExited) -or ($marketDataServiceProc -and -not $marketDataServiceProc.HasExited) -or $cleanupWorkers.Count -gt 0) {
-            if ($apiBaseUri -and $apiToken -and $proc -and -not $proc.HasExited) {
-                try { [void](Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken) } catch { }
-            }
-            $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
-            if (Test-Path -LiteralPath $stopScriptOnFailure) {
-                & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
-                if ($marketDataServiceProc) {
-                    try { [void](Wait-MarketDataServiceStopped $marketDataServiceProc (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\market_data_service_health.json') 30) } catch { }
+        if ($hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun) {
+            if ($hostLaunchedByThisRun -and $apiBaseUri -and $apiToken -and $proc -and -not $proc.HasExited) {
+                try {
+                    $cleanupStop = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken ([int]$script:Evidence.paper_config.stop_http_timeout_seconds)
+                    $script:Evidence.failure_cleanup_api_stop = [ordered]@{ status = [string]$cleanupStop.status; shutdown_state = [string]$cleanupStop.shutdown_state; active_worker_count = @($cleanupStop.active_workers).Count; confirmed = $true }
+                } catch {
+                    $script:Evidence.failure_cleanup_api_stop = [ordered]@{ confirmed = $false; error_type = $_.Exception.GetType().Name }
                 }
+            }
+            if ($marketDataSupervisorLaunchedByThisRun) {
+                $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
+                $helperConfirmed = $false
+                if (Test-Path -LiteralPath $stopScriptOnFailure) {
+                    & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
+                    $helperExitCode = $LASTEXITCODE
+                    try { $helperConfirmed = ($helperExitCode -eq 0) -and [bool](Wait-MarketDataServiceStopped $marketDataServiceProc (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\market_data_service_health.json') 30) } catch { $helperConfirmed = $false }
+                    $script:Evidence.failure_cleanup_supervisor = [ordered]@{ helper_exit_code = $helperExitCode; stopped_confirmed = $helperConfirmed }
+                } else { $script:Evidence.failure_cleanup_supervisor = [ordered]@{ helper_exit_code = $null; stopped_confirmed = $false } }
+            }
+            if (($hostLaunchedByThisRun -and -not $script:Evidence.failure_cleanup_api_stop.confirmed) -or ($marketDataSupervisorLaunchedByThisRun -and -not $script:Evidence.failure_cleanup_supervisor.stopped_confirmed)) {
+                $script:Evidence.failure_cleanup_operator_warning = 'Shutdown is unconfirmed. Verify engine and supervisor are OFF before any rollback; do not delete, replace or restore the live Learning Vault.'
             }
             if ($proc) {
                 $proc.Refresh()
-                $script:Evidence.api_host_process = [ordered]@{
-                    pid = [int]$proc.Id
-                    state = if ($proc.HasExited) { 'EXITED_UNEXPECTEDLY' } else { 'RETAINED_FOR_LOCAL_CONTROL' }
-                    termination = 'NOT_REQUESTED_NO_FORCE_KILL'
-                }
+                $script:Evidence.api_host_process = [ordered]@{ pid = [int]$proc.Id; state = if ($proc.HasExited) { 'EXITED_UNEXPECTEDLY' } else { 'RETAINED_FOR_LOCAL_CONTROL' }; termination = 'NOT_REQUESTED_NO_FORCE_KILL' }
             }
         }
     } catch { }

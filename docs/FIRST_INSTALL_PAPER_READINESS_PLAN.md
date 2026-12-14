@@ -524,14 +524,14 @@ This checkpoint supersedes Sections 9–14 for the repository baseline, active f
 - PAPER-only remains mandatory. No private exchange onboarding, LIVE, real orders, transfers, connector production activation, automatic promotion or unattended startup is authorized.
 
 ### Release decision
-**NOT READY for physical first installation or operational release.** Hosted CI on the exact final PR #619 HEAD, independent review and all physical acceptance gates must pass first. Keep PR #619 Draft and do not merge without explicit owner approval.
+**NOT READY for merge or operational release.** The owner may begin the controlled physical-acceptance experiment only after pre-install gates pass: exact artifact provenance/hash, interactive approval, Windows 10, 2.5 GiB physical RAM, 2 GiB available RAM, no existing VST processes/autostart, sufficient backup-volume capacity, verified SHA-256 backup, supported in-root Learning Vault, and separate INSTALL PAPER approval. These entry gates do not authorize release. Merge and operational release remain blocked until the full post-install PAPER session, resource/cadence/recovery checks, cooperative stop/restart, reboot-without-autostart, independent Learning Vault restore drill, independent review and signed release requirements all pass. Keep PR #619 Draft and do not merge without explicit owner approval.
 
 
 ### External checkout and artifact preservation gate
-The automated backup in PR #619 covers only `%LOCALAPPDATA%\VazaoSovereignTrader` and `%LOCALAPPDATA%\VazaoSovereignTraderData`. External VST source checkouts, untracked files and downloaded CI artifacts outside those roots are not silently assumed to be backed up. Before installation, the operator must separately inventory and SHA-256-backup each such location, or explicitly attest that no external roots exist. The script records that acknowledgement but does not claim to copy those external paths.
+The automated backup in PR #619 covers only `%LOCALAPPDATA%\VazaoSovereignTrader` and `%LOCALAPPDATA%\VazaoSovereignTraderData`. External VST source checkouts, untracked files and downloaded CI artifacts outside those roots are not silently assumed to be backed up. A custom `VST_VAULT_PATH` outside `%LOCALAPPDATA%\\VazaoSovereignTraderData` is rejected before mutation; the owner must separately back it up and migrate it into the supported data root before running this orchestrator. Before installation, the operator must separately inventory and SHA-256-backup each such location, or explicitly attest that no external roots exist. The script records that acknowledgement but does not claim to copy those external paths.
 
 ### Local token setup
-The orchestrator requires the installed `scripts\ensure_windows_token.ps1` helper, asks for a separate `CONFIGURE LOCAL TOKEN` approval, preserves or creates only the per-user `VST_LOCAL_TOKEN`, and places that value in the orchestrator process environment so the child API host inherits it. The token is not an exchange credential and is never written to evidence. The API host must bind exactly to `127.0.0.1`; ambiguous `localhost`/IPv6 configurations are rejected.
+The orchestrator requires the installed `scripts\ensure_windows_token.ps1` helper, asks for a separate `CONFIGURE LOCAL TOKEN` approval, preserves or creates only the per-user `VST_LOCAL_TOKEN`, and injects that value into the parent process environment only across the API-host `Start-Process` call, then restores the previous parent value immediately. The token is not an exchange credential and is never written to evidence. The API host must bind exactly to `127.0.0.1`; ambiguous `localhost`/IPv6 configurations are rejected.
 
 
 ### Public Market Data supervisor lifecycle
@@ -540,3 +540,7 @@ The acceptance script must manually start `VazaoSovereignTrader-MarketDataServic
 
 ### Supervisor health freshness
 The supervisor health JSON is timestamped. Each manual supervisor start records a new UTC epoch and rejects any health snapshot older than that start, preventing a stale `STOPPED` or `RUNNING` file from satisfying startup/shutdown gates.
+
+
+### Separate physical-acceptance entry gates and release gates
+The script may begin the controlled installation after its pre-install gates and explicit `INSTALL PAPER` confirmation pass. This is permission to run the experiment, not evidence that the experiment succeeded. Post-install PAPER health, data cadence, resource budgets, supervisor lifecycle, engine stop/restart, manual reboot check, Learning Vault restore drill, independent review and release signing remain mandatory before merge or operational release.
