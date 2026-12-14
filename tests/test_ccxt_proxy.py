@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pytest
+import ssl
+from pathlib import Path
 
 import PC_ENGINE.exchanges.ccxt_client as ccxt_module
 from PC_ENGINE.exchanges.ccxt_client import CcxtExchangeClient, configure_ccxt_transport
@@ -92,7 +94,8 @@ def test_explicit_proxy_auth_requires_both_credentials(monkeypatch):
 def test_custom_ca_bundle_keeps_tls_verification_enabled(monkeypatch, tmp_path):
     client = FakeCcxtExchange({})
     ca_bundle = tmp_path / "private-proxy-ca.pem"
-    ca_bundle.write_text("test-ca-certificate", encoding="ascii")
+    default_ca = Path(ssl.get_default_verify_paths().cafile)
+    ca_bundle.write_bytes(default_ca.read_bytes())
     monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "https://127.0.0.1:8443")
     monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
 
@@ -111,3 +114,14 @@ def test_invalid_custom_ca_bundle_fails_with_sanitized_diagnostic(monkeypatch, t
         configure_ccxt_transport(client)
 
     assert str(tmp_path) not in str(error.value)
+
+
+
+def test_proxy_credentials_without_proxy_url_are_rejected(monkeypatch):
+    client = FakeCcxtExchange({})
+    monkeypatch.delenv("VST_CCXT_HTTPS_PROXY", raising=False)
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_USERNAME", "paper-user")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "secret")
+
+    with pytest.raises(ValueError, match="require VST_CCXT_HTTPS_PROXY"):
+        configure_ccxt_transport(client)
