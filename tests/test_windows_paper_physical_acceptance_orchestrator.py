@@ -189,7 +189,8 @@ def test_windows_paper_acceptance_empty_backup_manifest_is_valid_json_array():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "function Write-BackupManifest" in script
     assert "'[]' | Set-Content" in script
-    assert "$verify = @(Get-Content" in script
+    assert "$verify = @()" in script
+    assert "ConvertFrom-Json -InputObject $manifestJson" in script
     assert "$verify.Count -ne $manifest.Count" in script
 
 
