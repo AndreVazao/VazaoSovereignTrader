@@ -352,7 +352,7 @@ class PaperMarketCollector:
                 "usable",
             }
         }
-        pressure = self.radar.pressure(snapshots)
+        pressure = self.radar.pressure()
         recorded = 0
 
         for symbol in self.symbols:
