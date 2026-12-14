@@ -42,6 +42,7 @@ jobs:
             "scripts/vst_local_backend_audit.ps1",
             "scripts/setup_windows.ps1",
             "scripts/ensure_windows_token.ps1",
+            "scripts/windows_paper_physical_acceptance.ps1",
             "scripts/stop_market_data_service.ps1",
             "scripts/smoke_windows_installed_market_data_service.ps1",
             "scripts/install_windows_autostart.ps1",
