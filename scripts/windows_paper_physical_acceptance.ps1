@@ -148,8 +148,43 @@ function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
     if ($null -eq $Node) { return }
     if ($Node -is [System.Collections.IDictionary]) {
         foreach ($key in $Node.Keys) {
-            $name = [string]$key; $value = $Node[$key]; $childPath = "$Path.$name"
-            if ($name -match '(?i)(api.?key|secret|passphrase|token|password)' -and $name -notmatch '(?i)_env
+            $name = [string]$key
+            $value = $Node[$key]
+            $childPath = "$Path.$name"
+            $isEnvReference = $name.EndsWith('_env', [System.StringComparison]::OrdinalIgnoreCase)
+            if (-not $isEnvReference -and $name -match '(?i)(api.?key|secret|passphrase|token|password)' -and
+                $null -ne $value -and -not ($value -is [bool]) -and
+                -not [string]::IsNullOrWhiteSpace([string]$value)) {
+                throw "Credential-like config value is forbidden at $childPath."
+            }
+            Assert-NoCredentialValues $value $childPath
+        }
+        return
+    }
+    if ($Node -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($property in $Node.PSObject.Properties) {
+            $name = [string]$property.Name
+            $value = $property.Value
+            $childPath = "$Path.$name"
+            $isEnvReference = $name.EndsWith('_env', [System.StringComparison]::OrdinalIgnoreCase)
+            if (-not $isEnvReference -and $name -match '(?i)(api.?key|secret|passphrase|token|password)' -and
+                $null -ne $value -and -not ($value -is [bool]) -and
+                -not [string]::IsNullOrWhiteSpace([string]$value)) {
+                throw "Credential-like config value is forbidden at $childPath."
+            }
+            Assert-NoCredentialValues $value $childPath
+        }
+        return
+    }
+    if (($Node -is [System.Collections.IEnumerable]) -and -not ($Node -is [string])) {
+        $index = 0
+        foreach ($item in $Node) {
+            Assert-NoCredentialValues $item "$Path[$index]"
+            $index++
+        }
+    }
+}
+function Get-OptionalProperty($Object, [string]$Name) {
     if ($null -eq $Object) { return $null }
     $property = $Object.PSObject.Properties[$Name]
     if ($null -eq $property) { return $null }
