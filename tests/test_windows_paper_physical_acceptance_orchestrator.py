@@ -367,3 +367,9 @@ def test_windows_paper_acceptance_startup_scan_checks_generic_task_action_argume
     assert "$actionText -match 'VazaoSovereignTrader|VST'" in script
     assert "CurrentVersion\\RunOnce" in script
     assert "-File -Recurse -Force" in script
+
+
+def test_windows_paper_acceptance_rejects_reparse_points_in_backup_roots():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "[IO.FileAttributes]::ReparsePoint" in script
+    assert "backup root contains a junction/symlink" in script.lower()
