@@ -497,9 +497,16 @@ class SovereignEngine:
         intents = raw_state.get("execution_intents", {})
         financial_account = raw_state.get("financial_account", {})
         persisted_runtime_status = str(raw_state.get("runtime_status", "OFF") or "OFF").upper()
-        if persisted_runtime_status == "SAFE_MODE":
-            self._enter_safe_state("persisted_safe_mode")
+        persisted_safe_latch = bool(raw_state.get("safe_mode_latched", persisted_runtime_status == "SAFE_MODE"))
+        persisted_safe_reason = str(raw_state.get("safe_mode_reason", "") or "")
+        if persisted_safe_latch:
+            self.state.operational["safe_mode_latched"] = True
+            self.state.operational["safe_mode_reason"] = persisted_safe_reason or "persisted_safe_mode"
             self.state.operational["persisted_safe_mode"] = True
+            # Legacy SAFE_MODE snapshots have no reason metadata. Preserve them
+            # fail-closed; only known PAPER data-only reasons may be migrated.
+            if persisted_runtime_status == "SAFE_MODE":
+                self.state.status = "SAFE_MODE"
         if isinstance(financial_account, dict):
             self.state.financial_account.update(financial_account)
         risk_state = raw_state.get("risk_state", {})
@@ -576,6 +583,8 @@ class SovereignEngine:
             self.state.financial_account,
             self.risk.snapshot_state(),
             self.state.status,
+            bool(self.state.operational.get("safe_mode_latched", self.state.status == "SAFE_MODE")),
+            str(self.state.operational.get("safe_mode_reason", "")),
         )
 
     def _record_financial_fill(self, side: str, symbol: str, qty: float, quote_notional: float, fee: float) -> None:
@@ -735,6 +744,8 @@ class SovereignEngine:
         if gate is not None:
             gate.fail_safe(str(reason))
         if getattr(self, "mode", "PAPER") != "REAL":
+            self.state.operational["safe_mode_latched"] = True
+            self.state.operational["safe_mode_reason"] = str(reason)
             self.state.status = "SAFE_MODE"
             self.real_operational = False
             self._refresh_health_isolation()
