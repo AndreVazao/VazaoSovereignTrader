@@ -691,14 +691,16 @@ def test_observation_only_venue_rebaselines_after_three_consistent_cycles():
         first, _ = radar.snapshot()
         second, _ = radar.snapshot()
         third, _ = radar.snapshot()
+        rebaseline_timestamp = radar.previous[("binance", "BTC/USDT")].exchange_ts_ms
+        rebaseline_pressure = dict(radar.last_pressure)
         fourth, _ = radar.snapshot()
 
     assert first[0].observation_status == "source_timestamp_progress_ahead_observation_only"
     assert second[0].observation_status == "source_timestamp_progress_ahead_observation_only"
     assert third[0].observation_status == "source_timestamp_progress_ahead_observation_only"
     assert radar.observation_only_rebaselines == 1
-    assert radar.previous[("binance", "BTC/USDT")].exchange_ts_ms == 2_002_000
-    assert radar.last_pressure == {}  # Rebaseline cycle cannot derive a return.
+    assert rebaseline_timestamp == 2_002_000
+    assert rebaseline_pressure == {}  # Rebaseline cycle cannot derive a return.
     assert fourth[0].observation_status == "usable_for_descriptive_analysis_only"
     assert radar.last_pressure["BTC/USDT"] > 0.0
 
