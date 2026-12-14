@@ -177,6 +177,24 @@ function Assert-PaperConfig([string]$Path) {
         allow_real = $false; auto_promote_real = $false
         loopback_only = $true; credential_values_exported = $false }
 }
+function Assert-ExistingDataPreserved($Before, $After, [string]$ConfigPath) {
+    $dataRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
+    $afterByPath = @{}
+    foreach ($entry in @($After.file_hashes)) { $afterByPath[[string]$entry.path] = $entry }
+    foreach ($entry in @($Before.file_hashes)) {
+        $sourcePath = [string]$entry.path
+        $isPersistentData = $sourcePath.StartsWith($dataRoot + '\\', [System.StringComparison]::OrdinalIgnoreCase)
+        $isExistingConfig = $sourcePath -ieq $ConfigPath
+        if (-not ($isPersistentData -or $isExistingConfig)) { continue }
+        if (-not $afterByPath.ContainsKey($sourcePath)) {
+            throw "Installer removed existing user data/config file: $sourcePath"
+        }
+        $afterEntry = $afterByPath[$sourcePath]
+        if ([string]$afterEntry.sha256 -ne [string]$entry.sha256 -or [int64]$afterEntry.size -ne [int64]$entry.size) {
+            throw "Installer modified existing user data/config file: $sourcePath"
+        }
+    }
+}
 function Save-VerifiedBackup($Inventory, [string]$Destination) {
     New-Item -ItemType Directory -Path $Destination -ErrorAction Stop | Out-Null
     $roots = @(
@@ -287,6 +305,8 @@ try {
     $script:Evidence.paper_config = Assert-PaperConfig $configPath
     Add-Gate 'paper_config' $true 'Explicit PAPER, observational-only, no real authority, loopback and no credential values.'
     $post = Get-Inventory
+    Assert-ExistingDataPreserved $pre $post $configPath
+    Add-Gate 'existing_user_data_preserved' $true 'Pre-existing persistent data and local config retain their pre-install SHA-256.'
     Add-Gate 'no_autostart_after_install' (@($post.startup.scheduled_tasks).Count -eq 0 -and
         @($post.startup.services).Count -eq 0 -and @($post.startup.run_entries).Count -eq 0 -and
         @($post.startup.startup_files).Count -eq 0) 'No VST autostart artifacts.'
