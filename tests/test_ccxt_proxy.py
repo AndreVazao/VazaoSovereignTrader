@@ -8,6 +8,17 @@ import PC_ENGINE.exchanges.ccxt_client as ccxt_module
 from PC_ENGINE.exchanges.ccxt_client import CcxtExchangeClient, configure_ccxt_transport
 
 
+@pytest.fixture(autouse=True)
+def clear_vst_proxy_environment(monkeypatch):
+    for name in (
+        "VST_CCXT_HTTPS_PROXY",
+        "VST_CCXT_HTTPS_PROXY_USERNAME",
+        "VST_CCXT_HTTPS_PROXY_PASSWORD",
+        "VST_CCXT_CA_BUNDLE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 class FakeSession:
     def __init__(self):
         self.trust_env = True
