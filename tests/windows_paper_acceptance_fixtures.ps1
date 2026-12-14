@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($OrchestratorPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-MinimumAvailableRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Test-MarketDataServiceHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
+$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-MinimumAvailableRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Test-MarketDataServiceHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Get-OptionalProperty','Assert-PaperConfig','Get-EffectiveVaultPath','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
 foreach ($name in $required) {
     $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $functionAst) { throw "Missing helper function: $name" }
@@ -69,6 +69,39 @@ $old = Get-CadenceAssessment @(10,10,10) $sessionStart $sessionStart.AddSeconds(
 $single = Get-CadenceAssessment @(10) $sessionStart $now.AddSeconds(-5) $now 30 3
 if (-not $fresh.passed -or $stale.passed -or $old.passed -or $single.passed) { throw 'Cadence fixture matrix failed.' }
 
+
+$configPath = Join-Path $temp 'paper-config.json'
+$validConfig = '{"mode":"PAPER","radar":{"observational_only":true},"autonomous_execution":{"allow_real":false,"auto_promote_real":false},"server":{"host":"127.0.0.1","port":8765,"local_control_token_env":"VST_LOCAL_TOKEN"},"engine":{"shutdown_timeout_seconds":60}}'
+$validConfig | Set-Content -LiteralPath $configPath -Encoding UTF8
+$validatedConfig = Assert-PaperConfig $configPath
+if ($validatedConfig.shutdown_budget_seconds -ne 60 -or $validatedConfig.stop_http_timeout_seconds -ne 75) {
+    throw 'Configured engine shutdown budget was not converted to a bounded HTTP timeout with response slack.'
+}
+$invalidConfig = '{"mode":"PAPER","radar":{"observational_only":"true"},"autonomous_execution":{"allow_real":"false","auto_promote_real":false},"server":{"host":"127.0.0.1","port":8765}}'
+$invalidConfig | Set-Content -LiteralPath $configPath -Encoding UTF8
+$typedBooleanRejected = $false
+try { [void](Assert-PaperConfig $configPath) } catch { $typedBooleanRejected = $true }
+if (-not $typedBooleanRejected) { throw 'String-valued PAPER authority flags were incorrectly accepted.' }
+$invalidFastPath = '{"mode":"PAPER","radar":{"observational_only":true},"autonomous_execution":{"allow_real":false,"auto_promote_real":false},"fast_path":{"allow_real":"false"},"server":{"host":"127.0.0.1","port":8765}}'
+$invalidFastPath | Set-Content -LiteralPath $configPath -Encoding UTF8
+$fastPathRejected = $false
+try { [void](Assert-PaperConfig $configPath) } catch { $fastPathRejected = $true }
+if (-not $fastPathRejected) { throw 'String-valued fast_path.allow_real was incorrectly accepted.' }
+$previousVaultOverride = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'Process')
+try {
+    [Environment]::SetEnvironmentVariable('VST_VAULT_PATH', (Join-Path $temp 'external-vault'), 'Process')
+    $externalVaultRejected = $false
+    try { [void](Get-EffectiveVaultPath) } catch { $externalVaultRejected = $true }
+    if (-not $externalVaultRejected) { throw 'External VST_VAULT_PATH override was not rejected.' }
+    [Environment]::SetEnvironmentVariable('VST_VAULT_PATH', (Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData') 'vault'), 'Process')
+    $effectiveVault = Get-EffectiveVaultPath
+    if (-not $effectiveVault.StartsWith((Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Supported in-root Learning Vault path was not resolved.'
+    }
+} finally {
+    [Environment]::SetEnvironmentVariable('VST_VAULT_PATH', $previousVaultOverride, 'Process')
+}
+
 $script:StopApiFixture = $null
 function Invoke-RestMethod {
     param($Method,$Uri,$Headers,$TimeoutSec)
@@ -80,11 +113,11 @@ $startResult = Invoke-AuthenticatedEngineStart 'http://127.0.0.1:8765' ('T' * 40
 if ($startResult.mode -ne 'PAPER' -or $script:StopApiFixture.uri -ne 'http://127.0.0.1:8765/start') {
     throw 'Authenticated start fixture did not send the expected POST /start and PAPER mode.'
 }
-$stopResult = Invoke-AuthenticatedEngineStop 'http://127.0.0.1:8765' ('T' * 40)
+$stopResult = Invoke-AuthenticatedEngineStop 'http://127.0.0.1:8765' ('T' * 40) 75
 if ($stopResult.shutdown_state -ne 'STOPPED' -or @($stopResult.active_workers).Count -ne 0) {
     throw 'Authenticated stop fixture did not require STOPPED and zero active workers.'
 }
-if ($script:StopApiFixture.method -ne 'Post' -or $script:StopApiFixture.uri -ne 'http://127.0.0.1:8765/stop' -or $script:StopApiFixture.token.Length -ne 40) {
+if ($script:StopApiFixture.method -ne 'Post' -or $script:StopApiFixture.uri -ne 'http://127.0.0.1:8765/stop' -or $script:StopApiFixture.token.Length -ne 40 -or $script:StopApiFixture.timeout -ne 75) {
     throw 'Authenticated stop fixture did not send the expected POST /stop header.'
 }
 
