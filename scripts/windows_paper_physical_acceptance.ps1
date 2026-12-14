@@ -75,6 +75,19 @@ function Get-StartupInventory {
         $_.Name -match 'VazaoSovereignTrader|VST' -or
         $_.PathName -match 'VazaoSovereignTrader|VST'
     } | ForEach-Object { [ordered]@{ name = $_.Name; state = $_.State; start_mode = $_.StartMode } })
+    $startupFiles = @()
+    foreach ($startupDir in @(
+        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'),
+        (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup')
+    )) {
+        if (Test-Path -LiteralPath $startupDir -PathType Container) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $startupDir -File -Force -ErrorAction Stop)) {
+                if ($file.Name -match 'VST|VazaoSovereignTrader') {
+                    $startupFiles += [ordered]@{ path = $file.FullName; name = $file.Name }
+                }
+            }
+        }
+    }
     $runKeys = @()
     foreach ($key in @(
         'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
@@ -91,7 +104,7 @@ function Get-StartupInventory {
             }
         }
     }
-    return [ordered]@{ scheduled_tasks = $tasks; services = $services; run_entries = $runKeys }
+    return [ordered]@{ scheduled_tasks = $tasks; services = $services; run_entries = $runKeys; startup_files = $startupFiles }
 }
 function Get-Inventory {
     $os = Get-CimInstance Win32_OperatingSystem
@@ -242,7 +255,7 @@ try {
     Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
     Add-Gate 'no_running_vst_processes' (@($pre.processes).Count -eq 0) 'Existing VST writers must be stopped before backup.'
     Add-Gate 'minimum_free_disk' ($pre.hardware.system_drive_free_bytes -ge 2GB) 'At least 2 GiB free required.'
-    if (@($pre.startup.scheduled_tasks).Count -or @($pre.startup.services).Count -or @($pre.startup.run_entries).Count) {
+    if (@($pre.startup.scheduled_tasks).Count -or @($pre.startup.services).Count -or @($pre.startup.run_entries).Count -or @($pre.startup.startup_files).Count) {
         throw 'Existing VST autostart/task/service entry detected; preserve and investigate before continuing.'
     }
     New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
@@ -271,7 +284,8 @@ try {
     Add-Gate 'paper_config' $true 'Explicit PAPER, observational-only, no real authority, loopback and no credential values.'
     $post = Get-Inventory
     Add-Gate 'no_autostart_after_install' (@($post.startup.scheduled_tasks).Count -eq 0 -and
-        @($post.startup.services).Count -eq 0 -and @($post.startup.run_entries).Count -eq 0) 'No VST autostart artifacts.'
+        @($post.startup.services).Count -eq 0 -and @($post.startup.run_entries).Count -eq 0 -and
+        @($post.startup.startup_files).Count -eq 0) 'No VST autostart artifacts.'
     Add-Gate 'no_auto_launch_after_install' (@($post.processes).Count -eq 0) 'Installer did not launch VST automatically.'
     $script:Evidence.post_install_inventory = $post
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
