@@ -1049,8 +1049,12 @@ def create_app(engine: SovereignEngine, token_env: str = "VST_LOCAL_TOKEN") -> F
     def stop():
         require_scope("trade_paper")
         guard.disarm("engine stopped")
-        engine.stop()
-        return jsonify({"ok": True})
+        result = engine.stop()
+        return jsonify({"ok": True, **(result if isinstance(result, dict) else {
+            "status": engine.state.status,
+            "shutdown_state": "STOPPING" if engine._active_worker_names() else "STOPPED",
+            "active_workers": engine._active_worker_names(),
+        })})
 
     @app.post("/mode")
     def mode():
