@@ -32,7 +32,7 @@ def test_windows_paper_acceptance_orchestrator_enforces_paper_only_and_loopback(
         "$cfg.autonomous_execution.allow_real -ne $false",
         "$cfg.autonomous_execution.auto_promote_real -ne $false",
         "127.0.0.1",
-        "Exchange credential material is forbidden",
+        "Assert-NoCredentialValues $cfg",
         "no_autostart_after_install",
     ):
         assert required in script
@@ -136,8 +136,10 @@ def test_windows_paper_acceptance_checks_startup_folders_as_well_as_tasks_servic
 
 def test_windows_paper_acceptance_fails_when_no_cadence_update_is_observed():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
-    assert "Add-Gate 'cadence_observed' ($sortedCadence.Count -gt 0)" in script
-    assert "NO_CADENCE_UPDATES_OBSERVED" in script
+    assert "Get-CadenceAssessment" in script
+    assert "lastCadenceObservedUtc" in script
+    assert "cadenceAssessment.passed" in script
+    assert "minimum_intervals = $MinimumIntervals" in script
 
 
 def test_windows_paper_acceptance_pins_the_verified_baseline_and_installer_hash():
@@ -162,3 +164,51 @@ def test_windows_paper_acceptance_rejected_evidence_path_never_gets_written_to()
     assert "$script:ValidatedEvidenceRoot = $EvidenceRoot" in script
     assert "$reportRoot = Join-Path $env:USERPROFILE 'Documents\\VST-PAPER-Acceptance'" in script
     assert "Join-Path $reportRoot" in script
+
+
+def test_windows_paper_acceptance_uses_health_body_and_configured_port():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Test-HealthPayload $healthPayload" in script
+    assert "Test-HealthPayload $restartPayload" in script
+    assert "api_port = $port" in script
+    assert '$apiBaseUri = "http://127.0.0.1:$apiPort"' in script
+    assert "Assert-PortAvailable $apiPort" in script
+    assert "127.0.0.1:8765/health" not in script
+
+
+def test_windows_paper_acceptance_recursively_rejects_nested_credentials_but_allows_env_references():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Assert-NoCredentialValues" in script
+    assert "Assert-NoCredentialValues $value $childPath" in script
+    assert "_env$" in script
+    assert "Assert-NoCredentialValues $cfg" in script
+
+
+def test_windows_paper_acceptance_empty_backup_manifest_is_valid_json_array():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Write-BackupManifest" in script
+    assert "'[]' | Set-Content" in script
+    assert "$verify = @(Get-Content" in script
+    assert "$verify.Count -ne $manifest.Count" in script
+
+
+def test_windows_paper_acceptance_stop_uses_authenticated_api_and_runs_helper_twice():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Invoke-AuthenticatedEngineStop" in script
+    assert "Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken" in script
+    assert script.count("-File $stopScript") >= 2
+    assert "$proc.CloseMainWindow()" in script
+    assert "Stop-Process" not in script
+
+
+def test_windows_paper_acceptance_evidence_requires_operator_approval():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$script:OperatorApproved = $false" in script
+    assert "$script:OperatorApproved = $true" in script
+    assert "if ($script:OperatorApproved) {" in script
+
+
+def test_windows_paper_acceptance_ram_threshold_is_documented_and_realistic():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "2560MB" in script
+    assert "minimum 2.5 GiB for nominal 3 GB PCs" in script
