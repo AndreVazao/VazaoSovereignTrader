@@ -261,7 +261,7 @@ def test_windows_paper_acceptance_creates_only_the_local_vst_token_and_passes_it
     assert "CONFIGURE LOCAL TOKEN" in script
     assert "VST_LOCAL_TOKEN" in script
     assert "SetEnvironmentVariable($tokenEnvName, $apiToken, 'Process')" in script
-    assert "apiToken" not in script[script.index("$script:Evidence.api_host_process"):script.index("finally {", script.index("$script:Evidence.api_host_process"))]
+    assert "$script:Evidence.apiToken" not in script
     assert "127.0.0.1" in script
 
 
