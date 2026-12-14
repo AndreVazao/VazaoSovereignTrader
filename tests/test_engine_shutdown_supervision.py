@@ -51,9 +51,14 @@ def test_stop_joins_engine_worker_and_reports_off_only_after_exit() -> None:
     )
     engine.thread.start()
 
-    engine.stop()
+    result = engine.stop()
 
     assert not engine.thread.is_alive()
+    assert result["status"] == "OFF"
+    assert result["shutdown_state"] == "STOPPED"
+    assert result["active_workers"] == []
+    assert result["elapsed_seconds"] >= 0
+    assert result["timeout_seconds"] == 0.5
     assert engine.state.status == "OFF"
     assert engine.state.operational["shutdown"]["state"] == "STOPPED"
     assert engine.state.operational["shutdown"]["active_workers"] == []
