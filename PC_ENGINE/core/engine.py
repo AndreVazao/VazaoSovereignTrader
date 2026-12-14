@@ -1509,7 +1509,7 @@ class SovereignEngine:
                 ))
             else:
                 signals.append(HealthSignal(
-                    "paper_public_data_unavailable", Severity.CRITICAL,
+                    "watchdog_check_failed", Severity.CRITICAL,
                     "PAPER is holding because no public venue is currently healthy",
                 ))
 
