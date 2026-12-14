@@ -465,12 +465,15 @@ try {
 catch {
     if ($proc -and -not $proc.HasExited) {
         try {
+            if ($apiBaseUri -and $apiToken) { try { [void](Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken) } catch { } }
             $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
             if (Test-Path -LiteralPath $stopScriptOnFailure) {
                 & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
             }
-            $proc.CloseMainWindow() | Out-Null
-            [void]$proc.WaitForExit(30000)
+            if (-not $proc.HasExited) {
+                $closed = $proc.CloseMainWindow()
+                if ($closed) { [void]$proc.WaitForExit(30000) }
+            }
         } catch { }
     }
     $script:Evidence.failure = $_.Exception.Message
