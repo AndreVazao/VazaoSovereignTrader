@@ -271,6 +271,7 @@ try {
     $post = Get-Inventory
     Add-Gate 'no_autostart_after_install' (@($post.startup.scheduled_tasks).Count -eq 0 -and
         @($post.startup.services).Count -eq 0 -and @($post.startup.run_entries).Count -eq 0) 'No VST autostart artifacts.'
+    Add-Gate 'no_auto_launch_after_install' (@($post.processes).Count -eq 0) 'Installer did not launch VST automatically.'
     $script:Evidence.post_install_inventory = $post
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
     $healthUri = 'http://127.0.0.1:8765/health'
@@ -353,7 +354,8 @@ try {
         $proc.CloseMainWindow() | Out-Null
         if (-not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively; do not kill or uninstall it.' }
     }
-    Add-Gate 'graceful_stop' ($proc.HasExited) 'Engine exited after controlled session.'
+    $remainingAfterStop = @(Get-VstProcesses)
+    Add-Gate 'graceful_stop' ($proc.HasExited -and $remainingAfterStop.Count -eq 0) 'Engine and all named VST worker processes exited after controlled session.'
     $sortedCadence = @($script:Evidence.cadence_intervals_seconds | Sort-Object)
     if ($sortedCadence.Count -gt 0) {
         $medianIndex = [int][Math]::Floor(($sortedCadence.Count - 1) / 2)
@@ -381,7 +383,8 @@ try {
         $proc.CloseMainWindow() | Out-Null
         if (-not $proc.WaitForExit(30000)) { throw 'Restarted engine did not stop cooperatively.' }
     }
-    Add-Gate 'restart_stop' ($proc.HasExited) 'Restarted engine exited cooperatively.'
+    $remainingAfterRestart = @(Get-VstProcesses)
+    Add-Gate 'restart_stop' ($proc.HasExited -and $remainingAfterRestart.Count -eq 0) 'Restarted engine and all named VST worker processes exited cooperatively.'
     $script:Evidence.reboot_check = 'NOT_PERFORMED_BY_AUTOMATION_NO_AUTOSTART; operator must reboot manually and verify no VST process starts.'
     $script:Evidence.result = 'PASS_WITH_REBOOT_CHECK_PENDING'
 }
