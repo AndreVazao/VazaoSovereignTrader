@@ -7,6 +7,8 @@ from typing import Any, Mapping
 
 import ccxt
 
+from PC_ENGINE.exchanges.ccxt_client import configure_ccxt_transport
+
 from PC_ENGINE.core.platform_connectors import (
     AccessMethod,
     ConnectorCategory,
@@ -152,11 +154,11 @@ class CcxtPublicMarketDataAdapter:
             raise PublicExchangeAdapterError("unsupported_exchange")
         self.provider_id = f"ccxt.{venue_id}.spot"
         self.venue = venue_id
-        self._client = client if client is not None else exchange_type({
+        self._client = configure_ccxt_transport(client if client is not None else exchange_type({
             "enableRateLimit": True,
             "timeout": int(timeout_ms),
             "options": {"defaultType": "spot"},
-        })
+        }))
         _require_unauthenticated_client(self._client)
         self._lock = lock if lock is not None else Lock()
 
