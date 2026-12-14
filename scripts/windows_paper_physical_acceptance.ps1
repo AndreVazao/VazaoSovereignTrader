@@ -193,10 +193,10 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
     $sourceData = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
     foreach ($sourceFile in @($Inventory.file_hashes)) {
         $sourcePath = [string]$sourceFile.path
-        if ($sourcePath.StartsWith($sourceInstall + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        if ($sourcePath.StartsWith($sourceInstall + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
             $relative = $sourcePath.Substring(($sourceInstall + '\').Length)
             $backupFile = Join-Path (Join-Path $Destination 'VazaoSovereignTrader') $relative
-        } elseif ($sourcePath.StartsWith($sourceData + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        } elseif ($sourcePath.StartsWith($sourceData + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
             $relative = $sourcePath.Substring(($sourceData + '\').Length)
             $backupFile = Join-Path (Join-Path $Destination 'VazaoSovereignTraderData') $relative
         } else {
@@ -246,7 +246,7 @@ try {
         (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData')
     )) {
         $protectedFull = [IO.Path]::GetFullPath($protectedRoot).TrimEnd('\') + '\'
-        if ($evidenceFull.StartsWith($protectedFull, [StringComparison]::OrdinalIgnoreCase)) {
+        if ($evidenceFull.StartsWith($protectedFull, [System.StringComparison]::OrdinalIgnoreCase)) {
             throw 'Evidence/backup destination must be outside the application and persistent-data roots.'
         }
     }
@@ -382,6 +382,7 @@ try {
     } else {
         $script:Evidence.cadence_summary = [ordered]@{ samples = 0; status = 'NO_CADENCE_UPDATES_OBSERVED' }
     }
+    Add-Gate 'cadence_observed' ($sortedCadence.Count -gt 0) 'At least one advancing local market-data health timestamp was observed.'
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
     $restartReady = $false
     for ($i = 0; $i -lt 60; $i++) {
