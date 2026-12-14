@@ -28,3 +28,16 @@ Authenticated /market-data-health now prefers the live engine.paper_collector.sn
 ## D6 — proxy handling
 
 See CCXT_PROXY_POLICY.md. The explicit VST_CCXT_HTTPS_PROXY setting is applied to the CCXT session without enabling ambient environment trust; TLS verification remains unchanged. No proxy credentials are accepted in the URL.
+
+
+## E1/E2 — PAPER market-data degradation is not financial SAFE_MODE
+
+The engine cycle now probes the independent public PAPER venue adapters and selects a healthy source instead of binding all symbol analysis to the first configured exchange. A failed Binance ticker request is recorded under unavailable venues; healthy BingX/Coinbase/OKX sources can continue PAPER analysis. Partial venue failure reports `RUNNING` plus `paper_market_data.state=DEGRADED` and an explicit `CONTINUE_PAPER_HOLD` policy. If no public venue is healthy, PAPER remains operationally held (`HOLD_NO_PUBLIC_DATA`) without setting the financial SAFE_MODE latch. REAL watchdog and preflight failures remain strict.
+
+The financial safety latch is now persisted independently of runtime lifecycle. Stopping a latched engine reports `OFF` when every producer has exited, while `safe_mode_latched=true` continues to block start/resume until explicit recovery. Legacy recovery snapshots containing only `runtime_status=SAFE_MODE` remain fail-closed because their original cause cannot be safely inferred.
+
+## E3/E4 — proxy transport and stop response
+
+Proxy credentials are supplied through separate environment variables and never copied into diagnostics. A private CA bundle can be explicitly trusted through `VST_CCXT_CA_BUNDLE`; TLS verification remains enabled. Invalid transport configuration disables only the affected venue and records a sanitized diagnostic.
+
+The authenticated `/stop` response now includes runtime status, shutdown state, elapsed time, configured budget, whether the budget was exhausted, active workers, and the preserved financial latch.
