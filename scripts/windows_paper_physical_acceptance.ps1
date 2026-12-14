@@ -217,6 +217,7 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
     return [ordered]@{ path = $Destination; file_count = $manifest.Count
         manifest_sha256 = Get-Sha256 $manifestPath; verified = $true }
 }
+$proc = $null
 try {
     if (-not $Host.UI -or -not $Host.UI.RawUI) { throw 'Interactive console required; unattended invocation is prohibited.' }
     $approval = Read-Host 'Type exactly APPROVE PAPER INSTALL to inventory, back up and install this verified PAPER build'
