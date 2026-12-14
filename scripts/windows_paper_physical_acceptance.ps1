@@ -1,0 +1,292 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  Single-entry, operator-approved Windows 10 PAPER physical acceptance.
+.DESCRIPTION
+  Fail-closed workflow. No LIVE mode, exchange credentials, real orders,
+  scheduled tasks, services, startup entries, reboot automation or data deletion.
+  Run from an interactive Windows PowerShell 5.1 console as the normal user.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$InstallerPath,
+    [Parameter(Mandatory = $true)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$ExpectedInstallerSha256,
+    [Parameter(Mandatory = $true)][ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$ExpectedBaselineSha,
+    [ValidateRange(1, 120)][int]$SessionMinutes = 30,
+    [string]$EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\acceptance')
+)
+Set-StrictMode -Version 2
+$ErrorActionPreference = 'Stop'
+$script:Evidence = [ordered]@{
+    schema_version = 1
+    started_utc = [DateTime]::UtcNow.ToString('o')
+    mode = 'PAPER'
+    baseline_sha = $ExpectedBaselineSha.ToLowerInvariant()
+    installer = $null
+    gates = @()
+    samples = @()
+    result = 'FAIL'
+}
+function Add-Gate([string]$Name, [bool]$Passed, [string]$Detail) {
+    $script:Evidence.gates += [ordered]@{
+        name = $Name; result = $(if ($Passed) { 'PASS' } else { 'FAIL' })
+        detail = $Detail; timestamp_utc = [DateTime]::UtcNow.ToString('o')
+    }
+    if (-not $Passed) { throw "FAIL-CLOSED gate '$Name': $Detail" }
+}
+function Get-Sha256([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+}
+function Get-VstProcesses {
+    $names = @('VazaoSovereignTrader', 'VazaoSovereignTrader-MarketData',
+        'VazaoSovereignTrader-MarketDataService', 'VazaoSovereignTrader-Radar',
+        'VazaoSovereignTrader-TopOfBook', 'VazaoSovereignTrader-L2',
+        'VazaoSovereignTrader-L2Research')
+    $found = @()
+    foreach ($name in $names) {
+        foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+            $found += [ordered]@{ name = $p.ProcessName; pid = $p.Id
+                working_set_bytes = [int64]$p.WorkingSet64
+                private_bytes = [int64]$p.PrivateMemorySize64 }
+        }
+    }
+    return ,$found
+}
+function Get-StartupInventory {
+    $tasks = @()
+    if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+        $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
+            $_.TaskName -match 'VazaoSovereignTrader|VST' -or
+            ($_.Actions.Execute -join ' ') -match 'VazaoSovereignTrader|VST'
+        } | ForEach-Object { [ordered]@{ task = $_.TaskName; state = [string]$_.State } })
+    }
+    $services = @(Get-CimInstance Win32_Service | Where-Object {
+        $_.Name -match 'VazaoSovereignTrader|VST' -or
+        $_.PathName -match 'VazaoSovereignTrader|VST'
+    } | ForEach-Object { [ordered]@{ name = $_.Name; state = $_.State; start_mode = $_.StartMode } })
+    $runKeys = @()
+    foreach ($key in @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+    )) {
+        if (Test-Path $key) {
+            $props = Get-ItemProperty -LiteralPath $key
+            foreach ($prop in $props.PSObject.Properties) {
+                if ($prop.Name -match 'VST|VazaoSovereignTrader' -or
+                    [string]$prop.Value -match 'VST|VazaoSovereignTrader') {
+                    $runKeys += [ordered]@{ key = $key; name = $prop.Name }
+                }
+            }
+        }
+    }
+    return [ordered]@{ scheduled_tasks = $tasks; services = $services; run_entries = $runKeys }
+}
+function Get-Inventory {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $cs = Get-CimInstance Win32_ComputerSystem
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $disk = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
+    $install = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader'
+    $data = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
+    $fileHashes = @()
+    foreach ($root in @($install, $data)) {
+        if (Test-Path -LiteralPath $root -PathType Container) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $root -File -Recurse -Force -ErrorAction Stop)) {
+                $fileHashes += [ordered]@{ path = $f.FullName; size = [int64]$f.Length
+                    last_write_utc = $f.LastWriteTimeUtc.ToString('o')
+                    sha256 = Get-Sha256 $f.FullName }
+            }
+        }
+    }
+    return [ordered]@{
+        captured_utc = [DateTime]::UtcNow.ToString('o')
+        os = [ordered]@{ caption = $os.Caption; version = $os.Version
+            build = $os.BuildNumber; architecture = $os.OSArchitecture }
+        hardware = [ordered]@{ ram_bytes = [int64]$cs.TotalPhysicalMemory
+            available_ram_bytes = [int64]$os.FreePhysicalMemory * 1024
+            cpu = $cpu.Name; logical_cores = [int]$cs.NumberOfLogicalProcessors
+            system_drive_free_bytes = if ($disk) { [int64]$disk.FreeSpace } else { 0 } }
+        processes = @(Get-VstProcesses)
+        startup = Get-StartupInventory
+        file_hashes = $fileHashes
+        install_root = $install; data_root = $data
+    }
+}
+function Assert-PaperConfig([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing local config: $Path" }
+    $cfg = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
+    if ([string]$cfg.mode -ne 'PAPER') { throw 'Config mode must be explicitly PAPER.' }
+    if ($null -eq $cfg.radar -or $cfg.radar.observational_only -ne $true) {
+        throw 'radar.observational_only must be explicitly true.'
+    }
+    if ($null -eq $cfg.autonomous_execution -or
+        $cfg.autonomous_execution.allow_real -ne $false -or
+        $cfg.autonomous_execution.auto_promote_real -ne $false) {
+        throw 'Real execution and automatic promotion must both be explicitly false.'
+    }
+    if ($cfg.fast_path -and $cfg.fast_path.allow_real -ne $false) {
+        throw 'fast_path.allow_real must be explicitly false.'
+    }
+    if ($null -eq $cfg.server -or [string]$cfg.server.host -notin @('127.0.0.1', 'localhost')) {
+        throw 'API server must bind to loopback only.'
+    }
+    foreach ($section in @($cfg.exchanges, $cfg.exchange, $cfg.credentials)) {
+        if ($null -ne $section) {
+            foreach ($property in $section.PSObject.Properties) {
+                if ($property.Name -match 'api.?key|secret|passphrase|token' -and
+                    -not [string]::IsNullOrWhiteSpace([string]$property.Value)) {
+                    throw 'Exchange credential material is forbidden in this PAPER acceptance config.'
+                }
+            }
+        }
+    }
+    return [ordered]@{ mode = 'PAPER'; observational_only = $true
+        allow_real = $false; auto_promote_real = $false
+        loopback_only = $true; credential_values_exported = $false }
+}
+function Save-VerifiedBackup($Inventory, [string]$Destination) {
+    New-Item -ItemType Directory -Path $Destination -ErrorAction Stop | Out-Null
+    $roots = @(
+        (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader'),
+        (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData')
+    )
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+        $leaf = Split-Path -Leaf $root
+        $target = Join-Path $Destination $leaf
+        New-Item -ItemType Directory -Path $target | Out-Null
+        & robocopy.exe $root $target /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Backup copy failed for $root (robocopy $LASTEXITCODE)." }
+    }
+    $manifest = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $Destination -File -Recurse -Force)) {
+        $manifest += [ordered]@{ relative_path = $f.FullName.Substring($Destination.Length).TrimStart('\')
+            size = [int64]$f.Length; sha256 = Get-Sha256 $f.FullName }
+    }
+    if ($manifest.Count -eq 0 -and ($Inventory.file_hashes.Count -gt 0)) {
+        throw 'Backup is empty although source data exists.'
+    }
+    $manifestPath = Join-Path $Destination 'SHA256-MANIFEST.json'
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $verify = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    foreach ($entry in $verify) {
+        $file = Join-Path $Destination $entry.relative_path
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or
+            (Get-Sha256 $file) -ne [string]$entry.sha256 -or
+            (Get-Item $file).Length -ne [int64]$entry.size) {
+            throw "Backup verification failed: $($entry.relative_path)"
+        }
+    }
+    return [ordered]@{ path = $Destination; file_count = $manifest.Count
+        manifest_sha256 = Get-Sha256 $manifestPath; verified = $true }
+}
+try {
+    if (-not $Host.UI -or -not $Host.UI.RawUI) { throw 'Interactive console required; unattended invocation is prohibited.' }
+    $approval = Read-Host 'Type exactly APPROVE PAPER INSTALL to inventory, back up and install this verified PAPER build'
+    Add-Gate 'operator_approval' ($approval -ceq 'APPROVE PAPER INSTALL') 'Explicit interactive approval required.'
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows is required.' }
+    $os = Get-CimInstance Win32_OperatingSystem
+    $cs = Get-CimInstance Win32_ComputerSystem
+    Add-Gate 'windows_10' ($os.Caption -match 'Windows 10') ([string]$os.Caption)
+    Add-Gate 'minimum_ram' ([int64]$cs.TotalPhysicalMemory -ge 3GB) ("RAM bytes: " + $cs.TotalPhysicalMemory)
+    $pre = Get-Inventory
+    $script:Evidence.pre_install_inventory = $pre
+    Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
+    Add-Gate 'no_running_vst_processes' (@($pre.processes).Count -eq 0) 'Existing VST writers must be stopped before backup.'
+    Add-Gate 'minimum_free_disk' ($pre.hardware.system_drive_free_bytes -ge 2GB) 'At least 2 GiB free required.'
+    if (@($pre.startup.scheduled_tasks).Count -or @($pre.startup.services).Count -or @($pre.startup.run_entries).Count) {
+        throw 'Existing VST autostart/task/service entry detected; preserve and investigate before continuing.'
+    }
+    New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
+    $backupPath = Join-Path $EvidenceRoot ("backup-" + $stamp)
+    if (Test-Path -LiteralPath $backupPath) { throw 'Backup destination already exists; refusing overwrite.' }
+    $script:Evidence.backup = Save-VerifiedBackup $pre $backupPath
+    Add-Gate 'backup_sha256' $true ("Verified immutable-by-convention backup: " + $backupPath)
+    $resolvedInstaller = (Resolve-Path -LiteralPath $InstallerPath -ErrorAction Stop).Path
+    if ([IO.Path]::GetFileName($resolvedInstaller) -cne 'VazaoSovereignTrader-Setup-2026.11.1.exe') {
+        throw 'Installer filename does not match the pinned release.'
+    }
+    $actualHash = Get-Sha256 $resolvedInstaller
+    Add-Gate 'installer_sha256' ($actualHash -eq $ExpectedInstallerSha256.ToUpperInvariant()) 'Exact local installer SHA-256 must match CI provenance.'
+    $script:Evidence.installer = [ordered]@{ filename = [IO.Path]::GetFileName($resolvedInstaller)
+        sha256 = $actualHash; baseline_sha = $ExpectedBaselineSha.ToLowerInvariant() }
+    $continue = Read-Host 'Backup and installer gates passed. Type INSTALL PAPER to launch the interactive installer'
+    Add-Gate 'install_confirmation' ($continue -ceq 'INSTALL PAPER') 'Separate confirmation required immediately before installation.'
+    $installer = Start-Process -FilePath $resolvedInstaller -PassThru -Wait
+    Add-Gate 'installer_exit' ($installer.ExitCode -eq 0) ("Installer exit code: " + $installer.ExitCode)
+    $installRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader'
+    $engine = Join-Path $installRoot 'VazaoSovereignTrader.exe'
+    $configPath = Join-Path $installRoot 'config\config.local.json'
+    Add-Gate 'installed_engine' (Test-Path -LiteralPath $engine -PathType Leaf) 'Expected per-user engine executable.'
+    $script:Evidence.paper_config = Assert-PaperConfig $configPath
+    Add-Gate 'paper_config' $true 'Explicit PAPER, observational-only, no real authority, loopback and no credential values.'
+    $post = Get-Inventory
+    Add-Gate 'no_autostart_after_install' (@($post.startup.scheduled_tasks).Count -eq 0 -and
+        @($post.startup.services).Count -eq 0 -and @($post.startup.run_entries).Count -eq 0) 'No VST autostart artifacts.'
+    $script:Evidence.post_install_inventory = $post
+    $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
+    $healthUri = 'http://127.0.0.1:8765/health'
+    $ready = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        $proc.Refresh()
+        if ($proc.HasExited) { throw "Engine exited before health check: $($proc.ExitCode)" }
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
+            if ($response.StatusCode -eq 200) { $ready = $true; break }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    Add-Gate 'paper_health' $ready 'Loopback health endpoint returned HTTP 200 while explicit PAPER config was verified.'
+    $deadline = (Get-Date).AddMinutes($SessionMinutes)
+    $lastCpu = $proc.TotalProcessorTime
+    $lastAt = [DateTime]::UtcNow
+    while ([DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Seconds 10
+        $proc.Refresh()
+        if ($proc.HasExited) { throw "Engine exited during PAPER session: $($proc.ExitCode)" }
+        $now = [DateTime]::UtcNow
+        $cpuNow = $proc.TotalProcessorTime
+        $elapsed = ($now - $lastAt).TotalSeconds
+        $cpuPct = if ($elapsed -gt 0) { (($cpuNow - $lastCpu).TotalSeconds / $elapsed / [Math]::Max(1, $post.hardware.logical_cores)) * 100 } else { 0 }
+        $osNow = Get-CimInstance Win32_OperatingSystem
+        $sample = [ordered]@{ timestamp_utc = $now.ToString('o')
+            private_bytes = [int64]$proc.PrivateMemorySize64
+            working_set_bytes = [int64]$proc.WorkingSet64
+            cpu_pct_machine = [Math]::Round($cpuPct, 2)
+            available_ram_bytes = [int64]$osNow.FreePhysicalMemory * 1024 }
+        $script:Evidence.samples += $sample
+        if ($sample.private_bytes -gt 900MB -or $sample.available_ram_bytes -lt 300MB -or $sample.cpu_pct_machine -gt 70) {
+            throw 'Hard resource ceiling exceeded; initiating fail-closed stop.'
+        }
+        $lastCpu = $cpuNow; $lastAt = $now
+    }
+    $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
+    if (Test-Path -LiteralPath $stopScript) {
+        & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
+        if ($LASTEXITCODE -ne 0) { throw 'Graceful market-data stop helper failed.' }
+    }
+    if ($proc -and -not $proc.HasExited) {
+        $proc.CloseMainWindow() | Out-Null
+        if (-not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively; do not kill or uninstall it.' }
+    }
+    Add-Gate 'graceful_stop' ($proc.HasExited) 'Engine exited after controlled session.'
+    $script:Evidence.result = 'PASS'
+}
+catch {
+    $script:Evidence.failure = $_.Exception.Message
+    $script:Evidence.result = 'FAIL'
+    Write-Error ("Acceptance stopped fail-closed: " + $_.Exception.Message)
+}
+finally {
+    $script:Evidence.finished_utc = [DateTime]::UtcNow.ToString('o')
+    if (-not (Test-Path -LiteralPath $EvidenceRoot)) {
+        New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
+    }
+    $report = Join-Path $EvidenceRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.json')
+    $script:Evidence | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $report -Encoding UTF8
+    Write-Host ("Evidence: " + $report)
+    Write-Host ("RESULT: " + $script:Evidence.result)
+}
+if ($script:Evidence.result -ne 'PASS') { exit 1 }
