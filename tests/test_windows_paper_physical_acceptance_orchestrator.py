@@ -138,3 +138,11 @@ def test_windows_paper_acceptance_fails_when_no_cadence_update_is_observed():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "Add-Gate 'cadence_observed' ($sortedCadence.Count -gt 0)" in script
     assert "NO_CADENCE_UPDATES_OBSERVED" in script
+
+
+def test_windows_paper_acceptance_pins_the_verified_baseline_and_installer_hash():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11" in script
+    assert "17a5bc94017bf7969d2a8dbc34fab7964207d4c8" in script
+    assert "pinned_baseline_provenance" in script
+    assert "pinned_installer_provenance" in script
