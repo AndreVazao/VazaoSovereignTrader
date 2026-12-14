@@ -111,3 +111,10 @@ def test_windows_paper_acceptance_process_inventory_returns_flat_empty_or_nonemp
     assert "return ,$found" not in script
     assert "return ,$items" not in script
     assert "function Get-VstProcessObjects" in script
+
+
+def test_windows_paper_acceptance_requires_no_auto_launch_and_zero_workers_after_stop():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "no_auto_launch_after_install" in script
+    assert "remainingAfterStop.Count -eq 0" in script
+    assert "remainingAfterRestart.Count -eq 0" in script
