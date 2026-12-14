@@ -1,6 +1,7 @@
 from pathlib import Path
 import shutil
 import subprocess
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -8,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_windows_paper_acceptance_executable_powershell_fixtures():
     powershell = shutil.which("powershell.exe") or shutil.which("powershell")
     if powershell is None:
-        raise AssertionError("Windows PowerShell 5.1 is required for executable acceptance fixtures.")
+        pytest.skip("Executable PowerShell fixtures run in the Windows EXE workflow.")
     harness = ROOT / "tests" / "windows_paper_acceptance_fixtures.ps1"
     orchestrator = ROOT / "scripts" / "windows_paper_physical_acceptance.ps1"
     result = subprocess.run(
