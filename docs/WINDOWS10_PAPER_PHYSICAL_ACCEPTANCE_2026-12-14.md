@@ -21,8 +21,8 @@ The installer must remain manual-first. The operator may approve one controlled 
 
 - Python tests run: [49270884389](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884389) — completed success.
 - Trading engine PAPER smoke: [49270884336](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884336) — completed success.
-- Windows EXE workflow: [49270884265](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884265) — EXE build/smoke/package completed success; installer lifecycle job was still in progress at the time this checkpoint was authored.
-- Therefore, the baseline is NOT certified as a fully green Windows installer run until run 49270884265 concludes success and both jobs/artifacts are verified for this exact SHA.
+- Windows EXE workflow: [49270884265](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884265) — both `build-exe` and `build-installer` completed success, including install → upgrade → PAPER launch/health → uninstall and Learning Vault SHA-256 preservation.
+- The Windows workflow is fully green on the exact baseline SHA. The hosted install lifecycle proves CI behavior, not physical acceptance on the target Windows 10 PC.
 
 ## Exact release artefact — release gate (must be filled from CI, never guessed)
 
@@ -31,8 +31,8 @@ Expected installer filename from the workflow: `VazaoSovereignTrader-Setup-2026.
 - Workflow run: `49270884265`
 - Required head SHA: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`
 - Installer artifact name: `vazaosovereigntrader-windows-installer`
-- Installer artifact ID: PENDING successful installer job upload.
-- Installer file SHA-256: PENDING successful installer job log/artifact verification.
+- Installer artifact ID: `16743129537`.
+- Installer file SHA-256 from the successful CI install/upgrade/launch/health/uninstall job: `CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11` (uppercase hexadecimal; compare case-insensitively).
 - EXE ZIP artifact name: `vazaosovereigntrader-windows`
 - EXE ZIP artifact ID observed: `16743330805`
 - EXE ZIP artifact is not a substitute for the signed-off installer executable.
@@ -160,7 +160,7 @@ The current repository has a read-only installed diagnostic helper, a manual-fir
 ## Final checkpoint status
 
 - Baseline SHA: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`.
-- Full Windows installer CI: PENDING at authoring time.
-- Exact installer artifact ID/SHA-256: PENDING.
+- Full Windows installer CI: PASS — run `49270884265`, both jobs successful on exact SHA.
+- Exact installer artifact ID/SHA-256: recorded above; artifact `16743129537`, installer hash `CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11`.
 - Physical Windows 10 acceptance: NOT RUN.
 - Merge: NOT AUTHORIZED; this PR must remain Draft until explicit approval.
