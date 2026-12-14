@@ -172,3 +172,15 @@ def test_full_healthy_paper_venues_do_not_force_degraded_entry_hold():
     assert engine._watchdog_gate(engine.exchanges["binance"]) is True
 
     assert engine._paper_degraded_entry_hold() is False
+
+
+
+def test_paper_engine_routes_symbols_to_their_own_healthy_public_venues():
+    engine = _paper_engine({"binance": False, "bingx": True, "coinbase": True, "okx": True})
+    engine._paper_exchange_by_symbol = {
+        "BTC/USDT": engine._paper_public_exchange_adapters["bingx"],
+        "ETH/USDT": engine._paper_public_exchange_adapters["okx"],
+    }
+
+    assert engine._paper_exchange_for_symbol("BTC/USDT").name == "bingx"
+    assert engine._paper_exchange_for_symbol("ETH/USDT").name == "okx"
