@@ -501,19 +501,29 @@ try {
     $script:Evidence.result = 'PASS_WITH_REBOOT_CHECK_PENDING'
 }
 catch {
-    if ($proc -and -not $proc.HasExited) {
-        try {
+    try {
+        $cleanupProcesses = @(Get-VstProcessObjects)
+        if (($proc -and -not $proc.HasExited) -or $cleanupProcesses.Count -gt 0) {
             if ($apiBaseUri -and $apiToken) { try { [void](Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken) } catch { } }
             $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
             if (Test-Path -LiteralPath $stopScriptOnFailure) {
                 & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
             }
-            if (-not $proc.HasExited) {
+            foreach ($cleanupProcess in $cleanupProcesses) {
+                try {
+                    $cleanupProcess.Refresh()
+                    if (-not $cleanupProcess.HasExited) {
+                        $closed = $cleanupProcess.CloseMainWindow()
+                        if ($closed) { [void]$cleanupProcess.WaitForExit(30000) }
+                    }
+                } catch { }
+            }
+            if ($proc -and -not $proc.HasExited) {
                 $closed = $proc.CloseMainWindow()
                 if ($closed) { [void]$proc.WaitForExit(30000) }
             }
-        } catch { }
-    }
+        }
+    } catch { }
     $script:Evidence.failure = $_.Exception.Message
     $script:Evidence.result = 'FAIL'
     Write-Error ("Acceptance stopped fail-closed: " + $_.Exception.Message)
