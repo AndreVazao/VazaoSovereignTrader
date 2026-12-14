@@ -70,6 +70,7 @@ $single = Get-CadenceAssessment @(10) $sessionStart $now.AddSeconds(-5) $now 30 
 if (-not $fresh.passed -or $stale.passed -or $old.passed -or $single.passed) { throw 'Cadence fixture matrix failed.' }
 
 
+New-Item -ItemType Directory -Path $temp -Force | Out-Null
 $configPath = Join-Path $temp 'paper-config.json'
 $validConfig = '{"mode":"PAPER","radar":{"observational_only":true},"autonomous_execution":{"allow_real":false,"auto_promote_real":false},"server":{"host":"127.0.0.1","port":8765,"local_control_token_env":"VST_LOCAL_TOKEN"},"engine":{"shutdown_timeout_seconds":60}}'
 $validConfig | Set-Content -LiteralPath $configPath -Encoding UTF8
@@ -106,6 +107,7 @@ try {
     }
 } finally {
     [Environment]::SetEnvironmentVariable('VST_VAULT_PATH', $previousVaultOverride, 'Process')
+    Remove-Item -LiteralPath $temp -Recurse -Force
 }
 
 $script:StopApiFixture = $null
