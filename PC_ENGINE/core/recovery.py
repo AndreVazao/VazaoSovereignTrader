@@ -263,7 +263,7 @@ class RecoveryManager:
         financial_account: Dict | None = None,
         risk_state: Dict | None = None,
         runtime_status: str = "OFF",
-        safe_mode_latched: bool = False,
+        safe_mode_latched: bool | None = None,
         safe_mode_reason: str = "",
     ) -> None:
         current, _ = self._read_valid(self.state_path)
