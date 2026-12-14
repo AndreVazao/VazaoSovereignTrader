@@ -132,3 +132,27 @@ def test_paper_engine_can_start_after_data_degradation_without_safe_mode_latch(m
     assert engine.paper_collector.started is True
     assert engine.thread.started is True
     assert engine.state.operational.get("safe_mode_latched", False) is False
+
+
+
+def test_paper_start_without_any_public_venue_is_held_without_financial_latch():
+    engine = object.__new__(SovereignEngine)
+    engine._closed = False
+    engine.thread = None
+    engine.research_thread = None
+    engine.mode = "PAPER"
+    engine.config = {"engine": {"preflight_required": True}}
+    engine.state = RuntimeState(status="OFF")
+    engine.state.execution_intents = {}
+    engine.state.operational = {}
+    engine.run_preflight = lambda: {
+        "ok": False,
+        "errors": ["insufficient healthy PAPER public venues: 0 available, 1 required"],
+    }
+    engine.log = lambda *_args, **_kwargs: None
+
+    engine.start()
+
+    assert engine.state.status == "OFF"
+    assert engine.state.operational["paper_market_data"]["action"] == "HOLD_NO_PUBLIC_DATA"
+    assert engine.state.operational.get("safe_mode_latched", False) is False
