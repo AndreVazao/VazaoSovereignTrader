@@ -164,6 +164,8 @@ class SovereignEngine:
         self.opportunity = PaperOpportunityEngine(config.get("opportunity", {}))
         self.market_states = MarketStateStore(config.get("opportunity", {}).get("data_dir", "PC_ENGINE/data/radar"))
         self.exchanges = self._build_exchanges()
+        self._paper_public_exchange_adapters: dict[str, CcxtExchangeClient] = {}
+        self._paper_active_exchange: CcxtExchangeClient | None = None
         self.paper_collector: PaperMarketCollector | None = None
         self.thread: Optional[threading.Thread] = None
         self.stop_event = threading.Event()
@@ -357,13 +359,22 @@ class SovereignEngine:
         for name, cfg in self.config.get("exchanges", {}).items():
             if not cfg.get("enabled", False):
                 continue
-            out[name] = CcxtExchangeClient(
-                name=name,
-                key_env=cfg.get("key_env", ""),
-                private_env=cfg.get("private_env", ""),
-                paper=self.paper,
-                timeout_ms=int(self.config.get("radar", {}).get("request_timeout_ms", 8000)),
-            )
+            try:
+                out[name] = CcxtExchangeClient(
+                    name=name,
+                    key_env=cfg.get("key_env", ""),
+                    private_env=cfg.get("private_env", ""),
+                    paper=self.paper,
+                    timeout_ms=int(self.config.get("radar", {}).get("request_timeout_ms", 8000)),
+                )
+            except Exception as exc:
+                # A bad optional PAPER transport must be reported, not abort API startup.
+                if hasattr(self, "state"):
+                    self.state.operational.setdefault("exchange_transport", {})[name] = {
+                        "state": "UNAVAILABLE",
+                        "error_type": type(exc).__name__,
+                        "reason": "explicit CCXT transport configuration rejected",
+                    }
         return out
 
     def _build_paper_collector(self) -> None:
@@ -392,6 +403,28 @@ class SovereignEngine:
             learning_memory=getattr(self, "learning_memory", None),
             resource_manager=getattr(self, "adaptive_resource_manager", None),
         )
+
+        # Reuse the collector's public CCXT sessions for PAPER analysis. These
+        # adapters have paper=True, so even accidental order calls stay simulated.
+        self._paper_public_exchange_adapters = {}
+        radar = getattr(self.paper_collector, "radar", None)
+        for venue, client in dict(getattr(radar, "clients", {}) or {}).items():
+            try:
+                self._paper_public_exchange_adapters[str(venue)] = CcxtExchangeClient(
+                    name=str(venue),
+                    key_env="",
+                    private_env="",
+                    paper=True,
+                    timeout_ms=int(radar_cfg.get("request_timeout_ms", 8000)),
+                    client=client,
+                    client_lock=getattr(radar, "client_locks", {}).get(venue),
+                )
+            except Exception as exc:
+                self.state.operational.setdefault("exchange_transport", {})[str(venue)] = {
+                    "state": "UNAVAILABLE",
+                    "error_type": type(exc).__name__,
+                    "reason": "public PAPER adapter configuration rejected",
+                }
 
     def _refresh_public_connector_registry(self) -> None:
         """Bind read-only connector adapters to the collector's existing public clients."""
@@ -972,6 +1005,11 @@ class SovereignEngine:
             "warnings": list(result.warnings),
             "venue_health": dict(getattr(result, "venue_health", {}) or {}),
         }
+        if self.mode == "PAPER":
+            self._paper_active_exchange = next((
+                self.exchanges[name] for name, health in payload["venue_health"].items()
+                if health.get("usable") and name in self.exchanges
+            ), None)
 
         # PAPER public-data venues are independent. A failed configured exchange
         # must not suppress healthy venues owned by the observational Radar.
@@ -1000,6 +1038,11 @@ class SovereignEngine:
                 })
                 radar_cfg = dict(self.config.get("radar", {}))
                 required_venues = max(1, min(10, int(radar_cfg.get("min_healthy_venues", 1))))
+                self._paper_active_exchange = next((
+                    self._paper_public_exchange_adapters[name]
+                    for name in healthy_venues
+                    if name in getattr(self, "_paper_public_exchange_adapters", {})
+                ), self._paper_active_exchange)
                 payload["paper_public_data"] = {
                     "source": "paper_market_collector_radar",
                     "healthy_venues": healthy_venues,
@@ -1278,7 +1321,21 @@ class SovereignEngine:
                 data["shared_intelligence"] = {**self.state.shared_intelligence, "bootstrap": bool(self.shared_intelligence_worker.bootstrap_done), "last_result": dict(self.shared_intelligence_worker.last_result)}
             return data
 
+    def _paper_exchange_candidates(self) -> list[CcxtExchangeClient]:
+        candidates: dict[str, CcxtExchangeClient] = {}
+        for name, exchange in (getattr(self, "exchanges", {}) or {}).items():
+            candidates[str(name)] = exchange
+        for name, exchange in (getattr(self, "_paper_public_exchange_adapters", {}) or {}).items():
+            candidates.setdefault(str(name), exchange)
+        return list(candidates.values())
+
     def _main_exchange(self) -> CcxtExchangeClient | None:
+        if str(getattr(self, "mode", "PAPER")).upper() == "PAPER":
+            active = getattr(self, "_paper_active_exchange", None)
+            if active is not None:
+                return active
+            candidates = self._paper_exchange_candidates()
+            return candidates[0] if candidates else None
         exchanges = getattr(self, "exchanges", {}) or {}
         return next(iter(exchanges.values()), None)
 
