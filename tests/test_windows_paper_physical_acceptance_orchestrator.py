@@ -138,6 +138,7 @@ def test_windows_paper_acceptance_fails_when_no_cadence_update_is_observed():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "Get-CadenceAssessment" in script
     assert "lastCadenceObservedUtc" in script
+    assert "$lastCadenceUtc -ge $sessionStartedUtc" in script
     assert "cadenceAssessment.passed" in script
     assert "minimum_intervals = $MinimumIntervals" in script
 
