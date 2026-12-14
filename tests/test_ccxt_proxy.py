@@ -24,6 +24,11 @@ class FakeSession:
         self.trust_env = True
         self.proxies = {}
         self.verify = True
+        self.request_calls = []
+
+    def request(self, method, url, **kwargs):
+        self.request_calls.append((method, url, dict(kwargs)))
+        return {"ok": True}
 
 
 class FakeCcxtExchange:
@@ -114,7 +119,52 @@ def test_custom_ca_bundle_keeps_tls_verification_enabled(monkeypatch, tmp_path):
 
     assert client.session.trust_env is False
     assert client.session.verify == str(ca_bundle.resolve())
-    assert client.session.verify is not False
+
+    # Exercise the same requests boundary CCXT calls: CCXT explicitly supplies
+    # verify=True in session.request(), which used to override session.verify.
+    response = client.session.request("GET", "https://exchange.invalid/api", verify=True)
+    assert response == {"ok": True}
+    assert client.session.request_calls[-1][2]["verify"] == str(ca_bundle.resolve())
+
+
+def test_real_ccxt_fetch_uses_custom_ca_at_requests_boundary(monkeypatch, tmp_path):
+    """Run CCXT fetch2 through requests.Session and inspect the TLS verify arg."""
+    import requests
+    from requests.adapters import BaseAdapter
+    from requests import Response
+
+    ca_bundle = tmp_path / "private-proxy-ca.pem"
+    default_ca = Path(ssl.get_default_verify_paths().cafile)
+    ca_bundle.write_bytes(default_ca.read_bytes())
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
+
+    class CaptureTLSAdapter(BaseAdapter):
+        verify_values = []
+
+        def send(self, request, **kwargs):
+            self.verify_values.append(kwargs.get("verify"))
+            response = Response()
+            response.status_code = 200
+            response.url = request.url
+            response.request = request
+            response.headers["Content-Type"] = "application/json"
+            response._content = b'{"ok":true}'
+            return response
+
+        def close(self):
+            return None
+
+    exchange = ccxt_module.ccxt.Exchange({"enableRateLimit": False})
+    adapter = CaptureTLSAdapter()
+    exchange.session.mount("https://", adapter)
+    exchange.urls["api"] = {"public": "https://controlled-transport.invalid"}
+    configure_ccxt_transport(exchange)
+
+    result = exchange.fetch2("probe", "public", "GET")
+
+    assert result == {"ok": True}
+    assert adapter.verify_values == [str(ca_bundle.resolve())]
+    assert exchange.session.trust_env is False
 
 
 def test_invalid_custom_ca_bundle_fails_with_sanitized_diagnostic(monkeypatch, tmp_path):
