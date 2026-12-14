@@ -551,7 +551,7 @@ try {
         throw 'Existing VST autostart/task/service entry detected; preserve and investigate before continuing.'
     }
     New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
-    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
     $backupPath = Join-Path $EvidenceRoot ("backup-" + $stamp)
     if (Test-Path -LiteralPath $backupPath) { throw 'Backup destination already exists; refusing overwrite.' }
     $script:Evidence.backup = Save-VerifiedBackup $pre $backupPath
@@ -571,8 +571,8 @@ try {
     }
     $actualHash = Get-Sha256 $resolvedInstaller
     Add-Gate 'installer_sha256' ($actualHash -eq $PinnedInstallerSha256 -and $actualHash -eq $ExpectedInstallerSha256.ToUpperInvariant()) 'Exact local installer SHA-256 must match CI provenance.'
-    $stagingRoot = Join-Path $EvidenceRoot 'verified-installer'
-    if (Test-Path -LiteralPath $stagingRoot) { throw 'Verified installer staging directory already exists; refusing reuse.' }
+    $stagingRoot = Join-Path $EvidenceRoot ("verified-installer-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
+    if (Test-Path -LiteralPath $stagingRoot) { throw 'Unique verified installer staging directory already exists; refusing reuse.' }
     New-Item -ItemType Directory -Path $stagingRoot -ErrorAction Stop | Out-Null
     $stagedInstaller = Join-Path $stagingRoot ([IO.Path]::GetFileName($resolvedInstaller))
     Copy-Item -LiteralPath $resolvedInstaller -Destination $stagedInstaller -ErrorAction Stop
@@ -619,6 +619,7 @@ try {
         @($post.startup.startup_files).Count -eq 0) 'No VST autostart artifacts.'
     Add-Gate 'no_auto_launch_after_install' (@($post.processes).Count -eq 0) 'Installer did not launch VST automatically.'
     $script:Evidence.post_install_inventory = $post
+    Add-Gate 'post_install_available_ram' (Test-MinimumAvailableRam ([int64]$post.hardware.available_ram_bytes)) ("At least 512 MiB available RAM must remain after installation before engine start; measured bytes: " + $post.hardware.available_ram_bytes)
     Add-Gate 'post_install_free_disk' ([int64]$post.hardware.system_drive_free_bytes -ge 2GB) ("At least 2 GiB must remain on the system drive before engine start; measured bytes: " + $post.hardware.system_drive_free_bytes)
     $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
     Add-Gate 'stop_helper_available' (Test-Path -LiteralPath $stopScript -PathType Leaf) 'Packaged cooperative market-data stop helper is required for both stop cycles.'
@@ -901,7 +902,7 @@ finally {
         if (-not (Test-Path -LiteralPath $reportRoot)) {
             New-Item -ItemType Directory -Force -Path $reportRoot | Out-Null
         }
-        $report = Join-Path $reportRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.json')
+        $report = Join-Path $reportRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '.json')
         $script:Evidence | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $report -Encoding UTF8
         Write-Host ("Evidence: " + $report)
         Write-Host ("RESULT: " + $script:Evidence.result)

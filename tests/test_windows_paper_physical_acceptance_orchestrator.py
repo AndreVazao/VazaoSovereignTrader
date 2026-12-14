@@ -395,3 +395,11 @@ def test_windows_paper_acceptance_preserves_original_failure_during_cleanup():
     assert "$originalFailureMessage = $_.Exception.Message" in script
     assert "$script:Evidence.failure = $originalFailureMessage" in script
     assert "failure_cleanup_error_type" in script
+
+
+def test_windows_paper_acceptance_rechecks_ram_and_disk_after_install_and_uses_unique_staging():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "post_install_available_ram" in script
+    assert "post_install_free_disk" in script
+    assert '("verified-installer-" + [DateTime]::UtcNow.ToString' in script
+    assert "yyyyMMdd-HHmmss-fff" in script
