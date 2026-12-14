@@ -11,6 +11,7 @@ from typing import Any, Callable
 import ccxt
 
 from PC_ENGINE.core.preflight import validate_ohlcv_rows
+from PC_ENGINE.exchanges.ccxt_client import configure_ccxt_transport
 
 
 def _resolve_path(raw: str | Path, root: Path) -> Path:
@@ -108,7 +109,7 @@ def bootstrap_public_market_data(
         }
         client = None
         try:
-            client = factory(exchange_name)
+            client = configure_ccxt_transport(factory(exchange_name))
             markets = None
             try:
                 loaded_markets = client.load_markets()
