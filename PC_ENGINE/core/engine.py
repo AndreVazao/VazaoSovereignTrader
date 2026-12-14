@@ -165,6 +165,7 @@ class SovereignEngine:
         self.market_states = MarketStateStore(config.get("opportunity", {}).get("data_dir", "PC_ENGINE/data/radar"))
         self.exchanges = self._build_exchanges()
         self._paper_public_exchange_adapters: dict[str, CcxtExchangeClient] = {}
+        self._paper_exchange_by_symbol: dict[str, CcxtExchangeClient] = {}
         self._paper_active_exchange: CcxtExchangeClient | None = None
         self.paper_collector: PaperMarketCollector | None = None
         self.thread: Optional[threading.Thread] = None
@@ -407,6 +408,7 @@ class SovereignEngine:
         # Reuse the collector's public CCXT sessions for PAPER analysis. These
         # adapters have paper=True, so even accidental order calls stay simulated.
         self._paper_public_exchange_adapters = {}
+        self._paper_exchange_by_symbol = {}
         radar = getattr(self.paper_collector, "radar", None)
         for venue, client in dict(getattr(radar, "clients", {}) or {}).items():
             try:
@@ -439,8 +441,15 @@ class SovereignEngine:
         self.connector_registry_ready = True
         self.state.operational["public_connectors"] = dict(status)
 
+    def _paper_exchange_for_symbol(self, symbol: str, fallback=None):
+        if str(getattr(self, "mode", "PAPER")).upper() == "PAPER":
+            selected = (getattr(self, "_paper_exchange_by_symbol", {}) or {}).get(str(symbol))
+            if selected is not None:
+                return selected
+        return fallback if fallback is not None else self._main_exchange()
+
     def _fetch_ohlcv_for_collector(self, symbol: str, timeframe: str, limit: int) -> list[list[float]]:
-        exchange = self._main_exchange()
+        exchange = self._paper_exchange_for_symbol(symbol)
         if exchange is None:
             return []
         collector = getattr(self, "paper_collector", None)
@@ -1040,6 +1049,10 @@ class SovereignEngine:
                 self.exchanges[name] for name, health in payload["venue_health"].items()
                 if health.get("usable") and name in self.exchanges
             ), None)
+            self._paper_exchange_by_symbol = (
+                {str(symbol): self._paper_active_exchange for symbol in self.config.get("symbols", [])}
+                if self._paper_active_exchange is not None else {}
+            )
 
         # PAPER public-data venues are independent. A failed configured exchange
         # must not suppress healthy venues owned by the observational Radar.
@@ -1061,31 +1074,40 @@ class SovereignEngine:
                     snapshots, _ = radar.snapshot(stop_event=threading.Event())
                     metrics = radar.collection_metrics() if callable(getattr(radar, "collection_metrics", None)) else {}
                 usable_statuses = {"usable_for_descriptive_analysis_only", "usable"}
-                healthy_venues = sorted({
-                    str(snapshot.exchange)
-                    for snapshot in snapshots
-                    if getattr(snapshot, "observation_status", "usable") in usable_statuses
-                    and (
-                        not getattr(self, "_paper_public_exchange_adapters", None)
-                        or str(snapshot.exchange) in self._paper_public_exchange_adapters
-                    )
-                })
+                healthy_by_symbol: dict[str, set[str]] = {}
+                for snapshot in snapshots:
+                    venue = str(snapshot.exchange)
+                    symbol = str(snapshot.symbol)
+                    if getattr(snapshot, "observation_status", "usable") not in usable_statuses:
+                        continue
+                    if getattr(self, "_paper_public_exchange_adapters", None) and venue not in self._paper_public_exchange_adapters:
+                        continue
+                    healthy_by_symbol.setdefault(symbol, set()).add(venue)
+                healthy_venues = sorted({venue for venues in healthy_by_symbol.values() for venue in venues})
+                self._paper_exchange_by_symbol = {}
+                for symbol, venues in healthy_by_symbol.items():
+                    selected_venue = next((name for name in sorted(venues) if name in self._paper_public_exchange_adapters), None)
+                    if selected_venue is not None:
+                        self._paper_exchange_by_symbol[symbol] = self._paper_public_exchange_adapters[selected_venue]
+                uncovered_symbols = [
+                    str(symbol) for symbol in self.config.get("symbols", [])
+                    if str(symbol) not in self._paper_exchange_by_symbol
+                ]
                 radar_cfg = dict(self.config.get("radar", {}))
                 required_venues = max(1, min(10, int(radar_cfg.get("min_healthy_venues", 1))))
-                self._paper_active_exchange = next((
-                    self._paper_public_exchange_adapters[name]
-                    for name in healthy_venues
-                    if name in getattr(self, "_paper_public_exchange_adapters", {})
-                ), self._paper_active_exchange)
+                first_symbol = str((self.config.get("symbols") or [""])[0])
+                self._paper_active_exchange = self._paper_exchange_by_symbol.get(first_symbol, self._paper_active_exchange)
                 payload["paper_public_data"] = {
                     "source": "paper_market_collector_radar",
                     "healthy_venues": healthy_venues,
+                    "healthy_by_symbol": {symbol: sorted(venues) for symbol, venues in healthy_by_symbol.items()},
+                    "uncovered_symbols": uncovered_symbols,
                     "required_venues": required_venues,
                     "venue_metrics": metrics.get("venues", {}) if isinstance(metrics, dict) else {},
                     "private_account_access": False,
                     "order_authority": False,
                 }
-                if len(healthy_venues) >= required_venues:
+                if len(healthy_venues) >= required_venues and not uncovered_symbols:
                     payload["warnings"].extend(payload["errors"])
                     payload["warnings"].append(
                         "configured exchange preflight degraded; PAPER continues using healthy public Radar venues"
@@ -1094,7 +1116,7 @@ class SovereignEngine:
                     payload["ok"] = True
                 else:
                     payload["errors"].append(
-                        f"insufficient healthy PAPER public venues: {len(healthy_venues)} available, {required_venues} required"
+                        f"insufficient healthy PAPER public venues: {len(healthy_venues)} available, {required_venues} required; uncovered symbols: {uncovered_symbols}"
                     )
             except Exception as exc:
                 payload["errors"].append(
@@ -2565,8 +2587,9 @@ class SovereignEngine:
         spreads: dict[str, float] = {}
         for symbol in self.config["symbols"]:
             try:
-                ohlcv = exchange.fetch_ohlcv(symbol, self.config["strategy"]["timeframe"], int(self.config["strategy"]["candles_limit"]))
-                spread_pct = exchange.fetch_spread_pct(symbol)
+                symbol_exchange = self._paper_exchange_for_symbol(symbol, exchange)
+                ohlcv = symbol_exchange.fetch_ohlcv(symbol, self.config["strategy"]["timeframe"], int(self.config["strategy"]["candles_limit"]))
+                spread_pct = symbol_exchange.fetch_spread_pct(symbol)
                 spreads[symbol] = spread_pct
                 signal = self.strategy.analyse(symbol, ohlcv, spread_pct)
                 signals[symbol] = signal
@@ -2605,12 +2628,13 @@ class SovereignEngine:
             }
 
         for symbol, position in list(self.state.open_positions.items()):
-            ticker = exchange.fetch_ticker(symbol)
+            position_exchange = self._paper_exchange_for_symbol(symbol, exchange)
+            ticker = position_exchange.fetch_ticker(symbol)
             price = float(ticker.get("last") or 0.0)
             signal = signals.get(symbol)
             if price <= position.stop or price >= position.take_profit or (signal and signal.action == "SELL"):
                 self._close_position(
-                    exchange, position, price, signal.reason if signal else "stop/take-profit",
+                    position_exchange, position, price, signal.reason if signal else "stop/take-profit",
                     spreads.get(symbol, 0.0),
                     execution_checks={
                         "opportunity_ok": bool(price <= position.stop or price >= position.take_profit or (signal and signal.action == "SELL")),
@@ -2643,7 +2667,8 @@ class SovereignEngine:
             signal = signals.get(symbol)
             if not signal or signal.action != "BUY":
                 continue
-            ticker = exchange.fetch_ticker(symbol)
+            symbol_exchange = self._paper_exchange_for_symbol(symbol, exchange)
+            ticker = symbol_exchange.fetch_ticker(symbol)
             price = float(ticker.get("last") or 0.0)
             if price <= 0:
                 continue
@@ -2695,7 +2720,7 @@ class SovereignEngine:
 
             qty = notional / price
             self._open_position(
-                exchange, symbol, price, qty, signal.stop_pct, signal.take_profit_pct,
+                symbol_exchange, symbol, price, qty, signal.stop_pct, signal.take_profit_pct,
                 signal.reason, spreads.get(symbol, 0.0),
                 execution_checks={
                     "opportunity_ok": signal.action == "BUY" and scores.get(symbol, 0.0) > 0,
