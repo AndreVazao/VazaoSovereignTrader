@@ -13,7 +13,7 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$ExpectedInstallerSha256,
     [Parameter(Mandatory = $true)][ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$ExpectedBaselineSha,
     [ValidateRange(1, 120)][int]$SessionMinutes = 30,
-    [string]$EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\acceptance')
+    [string]$EvidenceRoot = (Join-Path $env:USERPROFILE 'Documents\VST-PAPER-Acceptance')
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
@@ -190,6 +190,16 @@ try {
     $cs = Get-CimInstance Win32_ComputerSystem
     Add-Gate 'windows_10' ($os.Caption -match 'Windows 10') ([string]$os.Caption)
     Add-Gate 'minimum_ram' ([int64]$cs.TotalPhysicalMemory -ge 3GB) ("RAM bytes: " + $cs.TotalPhysicalMemory)
+    $evidenceFull = [IO.Path]::GetFullPath($EvidenceRoot).TrimEnd('\') + '\'
+    foreach ($protectedRoot in @(
+        (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader'),
+        (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData')
+    )) {
+        $protectedFull = [IO.Path]::GetFullPath($protectedRoot).TrimEnd('\') + '\'
+        if ($evidenceFull.StartsWith($protectedFull, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Evidence/backup destination must be outside the application and persistent-data roots.'
+        }
+    }
     $pre = Get-Inventory
     $script:Evidence.pre_install_inventory = $pre
     Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
