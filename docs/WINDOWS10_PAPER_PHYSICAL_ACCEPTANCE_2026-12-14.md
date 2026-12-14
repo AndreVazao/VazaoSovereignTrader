@@ -167,3 +167,12 @@ The orchestrator only writes evidence after the first explicit operator approval
 - Exact installer artifact ID/SHA-256: recorded above; artifact `16743129537`, installer hash `CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11`.
 - Physical Windows 10 acceptance: NOT RUN. The orchestrator is implemented but has not been run on the target PC.
 - Merge: NOT AUTHORIZED; this PR must remain Draft until explicit approval.
+
+
+## Engine state versus API host process
+
+The installed EXE hosts both the Flask control API and the PAPER engine, but `POST /stop` stops the engine/workers rather than terminating the Flask API host. The API remains available and reports `engine_status=OFF` and `engine_running=false`. A controlled restart uses authenticated `POST /start` on that same API host. Do not expect the EXE process to exit, call `CloseMainWindow`, or launch a second copy on the occupied loopback port.
+
+The physical acceptance sequence therefore finishes with the API host intentionally retained for local status/control, the engine OFF, and zero active VST worker processes. The operator performs the reboot check manually and confirms that no process starts automatically after login. The script does not force-terminate the API host or any worker.
+
+The API start call is only made after the installed configuration has been positively verified as PAPER, observational-only, with real execution and automatic promotion disabled, and the API bound to loopback. A persisted financial safety latch is never cleared to make restart pass.

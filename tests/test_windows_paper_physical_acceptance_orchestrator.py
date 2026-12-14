@@ -116,8 +116,11 @@ def test_windows_paper_acceptance_process_inventory_returns_flat_empty_or_nonemp
 def test_windows_paper_acceptance_requires_no_auto_launch_and_zero_workers_after_stop():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "no_auto_launch_after_install" in script
-    assert "remainingAfterStop.Count -eq 0" in script
-    assert "remainingAfterRestart.Count -eq 0" in script
+    assert "function Get-VstWorkerProcessObjects" in script
+    assert "remainingWorkersAfterStop.Count -eq 0" in script
+    assert "remainingWorkersAfterRestart.Count -eq 0" in script
+    assert "api_host_retained_after_stop" in script
+    assert "api_host_retained_after_restart_stop" in script
 
 
 def test_windows_paper_acceptance_fail_closed_handler_is_safe_before_engine_start():
@@ -169,8 +172,11 @@ def test_windows_paper_acceptance_rejected_evidence_path_never_gets_written_to()
 
 def test_windows_paper_acceptance_uses_health_body_and_configured_port():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Test-HealthLivenessPayload $candidate" in script
     assert "Test-HealthPayload $healthPayload" in script
     assert "Test-HealthPayload $restartPayload" in script
+    assert "Test-EngineStoppedHealthPayload $stopHealthPayload" in script
+    assert "Test-EngineStoppedHealthPayload $restartStopHealthPayload" in script
     assert "api_port = $port" in script
     assert '$apiBaseUri = "http://127.0.0.1:$apiPort"' in script
     assert "Assert-PortAvailable $apiPort" in script
@@ -194,12 +200,18 @@ def test_windows_paper_acceptance_empty_backup_manifest_is_valid_json_array():
     assert "$verify.Count -ne $manifest.Count" in script
 
 
-def test_windows_paper_acceptance_stop_uses_authenticated_api_and_runs_helper_twice():
+def test_windows_paper_acceptance_start_stop_reuses_authenticated_api_host():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Invoke-AuthenticatedEngineStart" in script
     assert "function Invoke-AuthenticatedEngineStop" in script
-    assert "Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken" in script
+    assert "Invoke-AuthenticatedEngineStart $apiBaseUri $apiToken" in script
+    assert script.count("Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken") >= 2
     assert script.count("-File $stopScript") >= 2
-    assert "$proc.CloseMainWindow()" in script
+    assert script.count("Start-Process -FilePath $engine") == 1
+    assert script.count("Assert-PortAvailable $apiPort") == 1
+    assert "api_host_process" in script
+    assert "$proc.CloseMainWindow()" not in script
+    assert "WaitForExit" not in script
     assert "Stop-Process" not in script
 
 
@@ -221,3 +233,13 @@ def test_windows_paper_acceptance_approval_and_ram_predicates_are_executable_hel
     assert "Test-OperatorApproval $approval" in script
     assert "Test-MinimumPhysicalRam ([int64]$cs.TotalPhysicalMemory)" in script
     assert "$script:OperatorApproved = $approvalAccepted" in script
+
+
+def test_windows_paper_acceptance_engine_stop_does_not_terminate_local_api_host():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "api_host_retained_after_stop" in script
+    assert "api_host_retained_after_restart_stop" in script
+    assert "RUNNING_FOR_LOCAL_CONTROL" in script
+    assert "Test-EngineStoppedHealthPayload" in script
+    assert "$proc.CloseMainWindow()" not in script
+    assert "WaitForExit" not in script

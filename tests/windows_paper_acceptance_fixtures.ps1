@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($OrchestratorPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-HealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
+$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
 foreach ($name in $required) {
     $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $functionAst) { throw "Missing helper function: $name" }
@@ -16,12 +16,16 @@ if (-not (Test-MinimumPhysicalRam 2560MB) -or -not (Test-MinimumPhysicalRam 3GB)
     throw 'Physical RAM threshold fixture matrix failed.'
 }
 
-$goodHealth = '{"service":"VazaoSovereignTrader","mode":"PAPER","engine_running":true}' | ConvertFrom-Json
-$badMode = '{"service":"VazaoSovereignTrader","mode":"LIVE","engine_running":true}' | ConvertFrom-Json
-$stopped = '{"service":"VazaoSovereignTrader","mode":"PAPER","engine_running":false}' | ConvertFrom-Json
-if (-not (Test-HealthPayload $goodHealth)) { throw 'Valid PAPER health fixture rejected.' }
+$goodHealth = '{"ok":true,"service":"VazaoSovereignTrader","mode":"PAPER","engine_status":"RUNNING","engine_running":true}' | ConvertFrom-Json
+$badMode = '{"ok":true,"service":"VazaoSovereignTrader","mode":"LIVE","engine_status":"RUNNING","engine_running":true}' | ConvertFrom-Json
+$stopped = '{"ok":true,"service":"VazaoSovereignTrader","mode":"PAPER","engine_status":"OFF","engine_running":false}' | ConvertFrom-Json
+if (-not (Test-HealthLivenessPayload $goodHealth)) { throw 'Valid PAPER API liveness fixture rejected.' }
+if (-not (Test-HealthLivenessPayload $stopped)) { throw 'Stopped PAPER API liveness fixture rejected.' }
+if (-not (Test-HealthPayload $goodHealth)) { throw 'Valid RUNNING PAPER health fixture rejected.' }
 if (Test-HealthPayload $badMode) { throw 'LIVE health fixture incorrectly accepted.' }
 if (Test-HealthPayload $stopped) { throw 'Stopped engine health fixture incorrectly accepted.' }
+if (-not (Test-EngineStoppedHealthPayload $stopped)) { throw 'OFF engine fixture incorrectly rejected.' }
+if (Test-EngineStoppedHealthPayload $goodHealth) { throw 'RUNNING engine incorrectly accepted as stopped.' }
 
 $nestedCredential = '{"mode":"PAPER","exchanges":{"binance":{"settings":{"api_key":"must-not-pass"}}}}' | ConvertFrom-Json
 $credentialRejected = $false
@@ -62,9 +66,17 @@ $script:StopApiFixture = $null
 function Invoke-RestMethod {
     param($Method,$Uri,$Headers,$TimeoutSec)
     $script:StopApiFixture = [ordered]@{ method=$Method; uri=$Uri; token=$Headers['X-Token']; timeout=$TimeoutSec }
-    return @{ ok=$true }
+    if ($Uri.EndsWith('/start')) { return @{ ok=$true; mode='PAPER' } }
+    return @{ ok=$true; status='OFF'; shutdown_state='STOPPED'; active_workers=@(); safe_mode_latched=$false }
 }
-if (-not (Invoke-AuthenticatedEngineStop 'http://127.0.0.1:8765' ('T' * 40))) { throw 'Authenticated stop helper returned false.' }
+$startResult = Invoke-AuthenticatedEngineStart 'http://127.0.0.1:8765' ('T' * 40)
+if ($startResult.mode -ne 'PAPER' -or $script:StopApiFixture.uri -ne 'http://127.0.0.1:8765/start') {
+    throw 'Authenticated start fixture did not send the expected POST /start and PAPER mode.'
+}
+$stopResult = Invoke-AuthenticatedEngineStop 'http://127.0.0.1:8765' ('T' * 40)
+if ($stopResult.shutdown_state -ne 'STOPPED' -or @($stopResult.active_workers).Count -ne 0) {
+    throw 'Authenticated stop fixture did not require STOPPED and zero active workers.'
+}
 if ($script:StopApiFixture.method -ne 'Post' -or $script:StopApiFixture.uri -ne 'http://127.0.0.1:8765/stop' -or $script:StopApiFixture.token.Length -ne 40) {
     throw 'Authenticated stop fixture did not send the expected POST /stop header.'
 }

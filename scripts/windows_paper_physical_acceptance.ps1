@@ -59,6 +59,16 @@ function Get-VstProcessObjects {
     }
     return $items
 }
+function Get-VstWorkerProcessObjects {
+    $names = @('VazaoSovereignTrader-MarketData', 'VazaoSovereignTrader-MarketDataService',
+        'VazaoSovereignTrader-Radar', 'VazaoSovereignTrader-TopOfBook',
+        'VazaoSovereignTrader-L2', 'VazaoSovereignTrader-L2Research')
+    $items = @()
+    foreach ($name in $names) {
+        $items += @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+    }
+    return $items
+}
 function Get-VstProcesses {
     $names = @('VazaoSovereignTrader', 'VazaoSovereignTrader-MarketData',
         'VazaoSovereignTrader-MarketDataService', 'VazaoSovereignTrader-Radar',
@@ -154,9 +164,17 @@ function Test-OperatorApproval([string]$Value) {
 function Test-MinimumPhysicalRam([int64]$RamBytes) {
     return ($RamBytes -ge 2560MB)
 }
+function Test-HealthLivenessPayload($Payload) {
+    return ($null -ne $Payload -and $Payload.ok -eq $true -and
+        [string]$Payload.service -ceq 'VazaoSovereignTrader' -and
+        [string]$Payload.mode -ceq 'PAPER')
+}
 function Test-HealthPayload($Payload) {
-    return ($null -ne $Payload -and [string]$Payload.service -ceq 'VazaoSovereignTrader' -and
-        [string]$Payload.mode -ceq 'PAPER' -and $Payload.engine_running -eq $true)
+    return (Test-HealthLivenessPayload $Payload -and $Payload.engine_running -eq $true)
+}
+function Test-EngineStoppedHealthPayload($Payload) {
+    return (Test-HealthLivenessPayload $Payload -and $Payload.engine_running -eq $false -and
+        [string]$Payload.engine_status -ceq 'OFF')
 }
 function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
     if ($null -eq $Node) { return }
@@ -230,11 +248,23 @@ function Get-CadenceAssessment([object[]]$Intervals, [DateTime]$SessionStartedUt
         maximum_final_age_seconds = $MaxAgeSeconds
     }
 }
+function Invoke-AuthenticatedEngineStart([string]$BaseUri, [string]$Token) {
+    if ([string]::IsNullOrWhiteSpace($Token)) { throw 'Local VST API token unavailable.' }
+    $response = Invoke-RestMethod -Method Post -Uri ($BaseUri.TrimEnd('/') + '/start') -Headers @{ 'X-Token' = $Token } -TimeoutSec 10
+    if ($null -eq $response -or $response.ok -ne $true -or [string]$response.mode -cne 'PAPER') {
+        throw 'Authenticated /start API did not confirm PAPER mode.'
+    }
+    return $response
+}
 function Invoke-AuthenticatedEngineStop([string]$BaseUri, [string]$Token) {
     if ([string]::IsNullOrWhiteSpace($Token)) { throw 'Local VST API token unavailable.' }
-    $response = Invoke-RestMethod -Method Post -Uri ($BaseUri.TrimEnd('/') + '/stop') -Headers @{ 'X-Token' = $Token } -TimeoutSec 10
-    if ($null -eq $response -or $response.ok -ne $true) { throw 'Authenticated /stop API did not confirm success.' }
-    return $true
+    $response = Invoke-RestMethod -Method Post -Uri ($BaseUri.TrimEnd('/') + '/stop') -Headers @{ 'X-Token' = $Token } -TimeoutSec 15
+    if ($null -eq $response -or $response.ok -ne $true -or
+        [string]$response.status -cne 'OFF' -or [string]$response.shutdown_state -cne 'STOPPED' -or
+        @($response.active_workers).Count -ne 0) {
+        throw 'Authenticated /stop did not confirm engine OFF, STOPPED and zero active workers.'
+    }
+    return $response
 }
 function Assert-PaperConfig([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing local config: $Path" }
@@ -418,10 +448,35 @@ try {
     Assert-PortAvailable $apiPort
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
     $healthUri = "$apiBaseUri/health"
+    $apiReady = $false
+    $initialHealthPayload = $null
+    for ($i = 0; $i -lt 60; $i++) {
+        $proc.Refresh()
+        if ($proc.HasExited) { throw "API host exited before health check: $($proc.ExitCode)" }
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
+            if ($response.StatusCode -eq 200) {
+                $candidate = $response.Content | ConvertFrom-Json -ErrorAction Stop
+                if (Test-HealthLivenessPayload $candidate) {
+                    $initialHealthPayload = $candidate
+                    $apiReady = $true
+                    break
+                }
+            }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    Add-Gate 'api_liveness' $apiReady 'Loopback API is live and reports PAPER mode before engine start.'
+    if ($initialHealthPayload.engine_running -ne $true) {
+        $startResult = Invoke-AuthenticatedEngineStart $apiBaseUri $apiToken
+        Add-Gate 'authenticated_start_api' ($startResult.ok -eq $true -and [string]$startResult.mode -ceq 'PAPER') 'Authenticated POST /start explicitly starts only the verified PAPER engine.'
+    } else {
+        Add-Gate 'authenticated_start_api' $true 'Engine was already RUNNING after the manually launched API host.'
+    }
     $ready = $false
     for ($i = 0; $i -lt 60; $i++) {
         $proc.Refresh()
-        if ($proc.HasExited) { throw "Engine exited before health check: $($proc.ExitCode)" }
+        if ($proc.HasExited) { throw "API host exited while waiting for PAPER engine readiness: $($proc.ExitCode)" }
         try {
             $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
             if ($response.StatusCode -eq 200) {
@@ -495,19 +550,33 @@ try {
         $lastCpuByPid = $nextCpuByPid; $lastAt = $now
     }
     $script:Evidence.stop_api_requested = $false
-    try { $script:Evidence.stop_api_requested = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken }
-    catch { $script:Evidence.stop_api_error = $_.Exception.GetType().Name }
+    $stopResult = $null
+    try {
+        $stopResult = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken
+        $script:Evidence.stop_api_requested = $true
+        $script:Evidence.stop_api_result = [ordered]@{
+            status = [string]$stopResult.status
+            shutdown_state = [string]$stopResult.shutdown_state
+            active_workers = @($stopResult.active_workers)
+            safe_mode_latched = [bool]$stopResult.safe_mode_latched
+        }
+    } catch { $script:Evidence.stop_api_error = $_.Exception.GetType().Name }
     if (Test-Path -LiteralPath $stopScript) {
         & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
         if ($LASTEXITCODE -ne 0) { throw 'Graceful market-data stop helper failed.' }
     }
-    if ($proc -and -not $proc.HasExited) {
-        $closed = $proc.CloseMainWindow()
-        if (-not $closed -or -not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively after authenticated API stop; no force-kill is permitted.' }
-    }
-    Add-Gate 'authenticated_stop_api' ([bool]$script:Evidence.stop_api_requested) 'Authenticated POST /stop must confirm success.'
-    $remainingAfterStop = @(Get-VstProcesses)
-    Add-Gate 'graceful_stop' ($proc.HasExited -and $remainingAfterStop.Count -eq 0) 'Engine and all named VST worker processes exited after controlled session.'
+    Add-Gate 'authenticated_stop_api' ([bool]$script:Evidence.stop_api_requested) 'Authenticated POST /stop confirms engine OFF, STOPPED and no active workers.'
+    $proc.Refresh()
+    Add-Gate 'api_host_retained_after_stop' (-not $proc.HasExited) 'The local API host remains alive for controlled restart and local status; engine workers are stopped.'
+    $stopHealthPayload = $null
+    try {
+        $stopHealthResponse = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 3
+        if ($stopHealthResponse.StatusCode -eq 200) { $stopHealthPayload = $stopHealthResponse.Content | ConvertFrom-Json -ErrorAction Stop }
+    } catch { }
+    Add-Gate 'engine_off_after_stop' (Test-EngineStoppedHealthPayload $stopHealthPayload) 'Loopback health confirms engine_status=OFF while the control API remains available.'
+    $remainingWorkersAfterStop = @(Get-VstWorkerProcessObjects)
+    Add-Gate 'graceful_stop' ($stopResult.shutdown_state -ceq 'STOPPED' -and
+        @($stopResult.active_workers).Count -eq 0 -and $remainingWorkersAfterStop.Count -eq 0) 'Engine and all named VST workers reached cooperative STOPPED; API host remains available.'
     $sortedCadence = @($script:Evidence.cadence_intervals_seconds | Sort-Object)
     if ($sortedCadence.Count -gt 0) {
         $medianIndex = [int][Math]::Floor(($sortedCadence.Count - 1) / 2)
@@ -522,12 +591,12 @@ try {
     $cadenceAssessment = Get-CadenceAssessment @($script:Evidence.cadence_intervals_seconds) $sessionStartedUtc $lastCadenceObservedUtc ([DateTime]::UtcNow) 30 3
     $script:Evidence.cadence_assessment = $cadenceAssessment
     Add-Gate 'cadence_observed' ([bool]$cadenceAssessment.passed) 'Requires three advancing intervals, an update during this session, and final mtime age <=30 seconds.'
-    Assert-PortAvailable $apiPort
-    $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
+    $restartStartResult = Invoke-AuthenticatedEngineStart $apiBaseUri $apiToken
+    Add-Gate 'authenticated_restart_api' ($restartStartResult.ok -eq $true -and [string]$restartStartResult.mode -ceq 'PAPER') 'Restart uses authenticated POST /start on the existing local API host; no second process or port bind.'
     $restartReady = $false
     for ($i = 0; $i -lt 60; $i++) {
         $proc.Refresh()
-        if ($proc.HasExited) { throw 'Engine exited during controlled restart.' }
+        if ($proc.HasExited) { throw 'Local API host exited during controlled engine restart.' }
         try {
             $restartResponse = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
             if ($restartResponse.StatusCode -eq 200) {
@@ -539,43 +608,61 @@ try {
     }
     Add-Gate 'manual_restart_health' $restartReady 'Restart health body confirms service, PAPER mode and engine_running=true.'
     $script:Evidence.restart_stop_api_requested = $false
-    try { $script:Evidence.restart_stop_api_requested = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken }
-    catch { $script:Evidence.restart_stop_api_error = $_.Exception.GetType().Name }
+    $restartStopResult = $null
+    try {
+        $restartStopResult = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken
+        $script:Evidence.restart_stop_api_requested = $true
+        $script:Evidence.restart_stop_api_result = [ordered]@{
+            status = [string]$restartStopResult.status
+            shutdown_state = [string]$restartStopResult.shutdown_state
+            active_workers = @($restartStopResult.active_workers)
+            safe_mode_latched = [bool]$restartStopResult.safe_mode_latched
+        }
+    } catch { $script:Evidence.restart_stop_api_error = $_.Exception.GetType().Name }
     if (Test-Path -LiteralPath $stopScript) {
         & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
         if ($LASTEXITCODE -ne 0) { throw 'Restart market-data stop helper failed.' }
     }
-    if ($proc -and -not $proc.HasExited) {
-        $closed = $proc.CloseMainWindow()
-        if (-not $closed -or -not $proc.WaitForExit(30000)) { throw 'Restarted engine did not stop cooperatively; no force-kill is permitted.' }
+    Add-Gate 'restart_authenticated_stop_api' ([bool]$script:Evidence.restart_stop_api_requested) 'Authenticated POST /stop confirms engine OFF, STOPPED and no active workers after restart.'
+    $proc.Refresh()
+    Add-Gate 'api_host_retained_after_restart_stop' (-not $proc.HasExited) 'The same local API host remains available after the second engine stop.'
+    $restartStopHealthPayload = $null
+    try {
+        $restartStopHealthResponse = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 3
+        if ($restartStopHealthResponse.StatusCode -eq 200) { $restartStopHealthPayload = $restartStopHealthResponse.Content | ConvertFrom-Json -ErrorAction Stop }
+    } catch { }
+    Add-Gate 'restart_engine_off' (Test-EngineStoppedHealthPayload $restartStopHealthPayload) 'Loopback health confirms engine OFF after the second stop.'
+    $remainingWorkersAfterRestart = @(Get-VstWorkerProcessObjects)
+    Add-Gate 'restart_stop' ($restartStopResult.shutdown_state -ceq 'STOPPED' -and
+        @($restartStopResult.active_workers).Count -eq 0 -and $remainingWorkersAfterRestart.Count -eq 0) 'Restarted engine and all workers reached cooperative STOPPED; API host remains available.'
+    $script:Evidence.api_host_process = [ordered]@{
+        pid = [int]$proc.Id
+        state = 'RUNNING_FOR_LOCAL_CONTROL'
+        engine_state = 'OFF'
+        active_worker_count = $remainingWorkersAfterRestart.Count
+        termination = 'NOT_REQUESTED_NO_FORCE_KILL'
     }
-    Add-Gate 'restart_authenticated_stop_api' ([bool]$script:Evidence.restart_stop_api_requested) 'Authenticated POST /stop must confirm success after restart.'
-    $remainingAfterRestart = @(Get-VstProcesses)
-    Add-Gate 'restart_stop' ($proc.HasExited -and $remainingAfterRestart.Count -eq 0) 'Restarted engine and all named VST worker processes exited cooperatively.'
     $script:Evidence.reboot_check = 'NOT_PERFORMED_BY_AUTOMATION_NO_AUTOSTART; operator must reboot manually and verify no VST process starts.'
     $script:Evidence.result = 'PASS_WITH_REBOOT_CHECK_PENDING'
 }
 catch {
     try {
-        $cleanupProcesses = @(Get-VstProcessObjects)
-        if (($proc -and -not $proc.HasExited) -or $cleanupProcesses.Count -gt 0) {
-            if ($apiBaseUri -and $apiToken) { try { [void](Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken) } catch { } }
+        $cleanupWorkers = @(Get-VstWorkerProcessObjects)
+        if (($proc -and -not $proc.HasExited) -or $cleanupWorkers.Count -gt 0) {
+            if ($apiBaseUri -and $apiToken -and $proc -and -not $proc.HasExited) {
+                try { [void](Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken) } catch { }
+            }
             $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
             if (Test-Path -LiteralPath $stopScriptOnFailure) {
                 & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
             }
-            foreach ($cleanupProcess in $cleanupProcesses) {
-                try {
-                    $cleanupProcess.Refresh()
-                    if (-not $cleanupProcess.HasExited) {
-                        $closed = $cleanupProcess.CloseMainWindow()
-                        if ($closed) { [void]$cleanupProcess.WaitForExit(30000) }
-                    }
-                } catch { }
-            }
-            if ($proc -and -not $proc.HasExited) {
-                $closed = $proc.CloseMainWindow()
-                if ($closed) { [void]$proc.WaitForExit(30000) }
+            if ($proc) {
+                $proc.Refresh()
+                $script:Evidence.api_host_process = [ordered]@{
+                    pid = [int]$proc.Id
+                    state = if ($proc.HasExited) { 'EXITED_UNEXPECTEDLY' } else { 'RETAINED_FOR_LOCAL_CONTROL' }
+                    termination = 'NOT_REQUESTED_NO_FORCE_KILL'
+                }
             }
         }
     } catch { }

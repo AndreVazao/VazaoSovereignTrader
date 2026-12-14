@@ -476,3 +476,49 @@ Hosted CI does not substitute for these physical results. Keep automatic retenti
 **NOT READY for operational first installation.** Independent review of PR #617 and all physical acceptance gates remain pending. No merge is authorized by this checkpoint.
 
 PAPER-only remains mandatory. No LIVE mode, private exchange credentials, real orders, transfers, third-party connector activation, autostart or unattended restart is authorized. Do not modify the physical PC until the owner is present and the read-only inventory and backup procedure is explicitly started.
+
+
+## 15. Authoritative checkpoint — 14 December 2026, PR #618 integrated / PR #619 active
+
+This checkpoint supersedes Sections 9–14 for the repository baseline, active first-install work and current release decision. Earlier sections remain historical evidence for their recorded SHAs only.
+
+### Repository baseline after PR #618
+- `main`: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`; PR #618 was merged at 2026-12-14 11:00:30 UTC.
+- The merged work includes isolated venue preflight, bounded PAPER diagnostics, Radar recovery, data-degradation/financial-safe-mode separation, persistent financial safety latch, authenticated proxy and custom CA support, proxy-secret redaction, and healthy-provider routing.
+- Python, PAPER and Windows baseline workflows succeeded on that exact main SHA. The associated installer SHA is pinned in the PR #619 checkpoint document; it must not be reused for a different build.
+
+### PR #619 — Windows PAPER physical acceptance
+- PR #619 is OPEN and Draft, based on the main SHA above. No merge is authorized.
+- Branch: `feat/windows-paper-physical-acceptance-checkpoint-2026-12-14`.
+- The PowerShell 5.1 orchestrator is an operator-driven install and measurement tool. It verifies baseline/installer provenance, inventories existing files and startup entries, creates a SHA-256 verified backup, enforces PAPER/observational-only/loopback configuration and rejects credential values.
+- Physical RAM minimum: 2.5 GiB. The separate 2 GiB free-space gate is disk space. During the bounded PAPER session, available RAM is sampled; the hard ceiling is below 300 MiB for six consecutive 10-second samples.
+- **Engine and API host are different lifecycle objects.** `POST /stop` stops the engine and workers and returns the engine to OFF/STOPPED; it does not stop Flask's local API host. The correct restart is authenticated `POST /start` on that same host. The orchestrator must not wait for the host EXE to exit, call `CloseMainWindow`, or start a second host on the same port.
+- The expected final state after the second stop is engine OFF, zero active VST workers, and the local API host retained for local status/control. The owner performs the reboot check manually; no service, scheduled task, Startup entry, unattended restart or forced termination is permitted.
+- A PAPER engine restart can be blocked by a persisted financial safety latch; that is a valid fail-closed result, not a reason to clear the latch.
+
+### CI and review status
+- Previous exact PR HEAD `327c7dccab3b3724843654217c1f96d5344ac646`: Python tests succeeded; Windows EXE job and PowerShell 5.1 fixtures succeeded; installer job was still running at the time of this checkpoint.
+- Snyk was successful on that head. Vercel is a deployment preview only and is not a code test.
+- The final API-host lifecycle correction and its fixtures must be validated on the new exact HEAD. Do not infer success from the previous head.
+- No independent review submission or inline review thread was recorded at the previous check. Keep PR #619 Draft pending final checks and review.
+
+### Learning Vault and connectors
+- The Learning Vault backup utility uses SQLite Online Backup API, verifies integrity and required tables, publishes a SHA-256 manifest without overwriting an existing recovery point, and restores only to a new destination. Automated retention pruning remains disabled until a physical restore drill succeeds.
+- Physical backup/restore on the target PC remains outstanding: verify the real vault, restore to a separate destination, confirm SQLite integrity, manifest/hash and record/event continuity.
+- The public connector registry currently uses trusted public-market-data adapters in process. The isolated worker has CPU/memory limits but is not a full filesystem/network sandbox. The manifest-backed Linux Bubblewrap launcher is not yet wired into the production registry. Do not activate untrusted third-party connectors until OS-enforced filesystem and egress policy, trust/revocation checks and owner approval are integrated.
+
+### Remaining first-install blockers
+1. Green Python, PAPER and Windows EXE/Installer workflows on the exact final PR #619 HEAD.
+2. Independent review of the final code and tests.
+3. Physical Windows 10 Home build 19045 acceptance: read-only inventory, verified backup, manual install, PAPER-only session, CPU/RAM/private-byte/disk evidence, provider outage/recovery, cooperative stop/restart and manual reboot check.
+4. Independent Learning Vault SQLite integrity and restore to a new destination.
+5. Formal release decision and signed release artifact. CI artifacts are not public signed releases.
+
+### Governance and safety
+- Issue #560 remains open for physical acceptance on the constrained target PC.
+- Issue #605 remains open. Live GitHub state reports `main.protected=false` and no repository rulesets; no governance settings were changed.
+- Android APK refresh, Linux release/installer integration, remote connectivity and longitudinal research evidence remain separate unfinished workstreams.
+- PAPER-only remains mandatory. No private exchange onboarding, LIVE, real orders, transfers, connector production activation, automatic promotion or unattended startup is authorized.
+
+### Release decision
+**NOT READY for physical first installation or operational release.** Hosted CI on the exact final PR #619 HEAD, independent review and all physical acceptance gates must pass first. Keep PR #619 Draft and do not merge without explicit owner approval.
