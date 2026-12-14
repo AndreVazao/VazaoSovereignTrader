@@ -213,3 +213,10 @@ def test_windows_paper_acceptance_ram_threshold_is_documented_and_realistic():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "2560MB" in script
     assert "minimum 2.5 GiB for nominal 3 GB PCs" in script
+
+
+def test_windows_paper_acceptance_approval_and_ram_predicates_are_executable_helpers():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Test-OperatorApproval $approval" in script
+    assert "Test-MinimumPhysicalRam ([int64]$cs.TotalPhysicalMemory)" in script
+    assert "$script:OperatorApproved = $approvalAccepted" in script
