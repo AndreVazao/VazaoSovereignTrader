@@ -11,7 +11,7 @@ def test_physical_acceptance_checkpoint_pins_exact_baseline_and_installer_proven
     assert "49270884265" in document
     assert "16743129537" in document
     assert "CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11" in document
-    assert "fully green on the exact baseline SHA" in document
+    assert "fully green on exact baseline SHA" in document
 
 
 def test_physical_acceptance_checkpoint_requires_backup_and_paper_fail_closed_gates():
