@@ -17,6 +17,8 @@ param(
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+$PinnedInstallerSha256 = 'CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11'
+$PinnedBaselineSha = '17a5bc94017bf7969d2a8dbc34fab7964207d4c8'
 $script:Evidence = [ordered]@{
     schema_version = 1
     started_utc = [DateTime]::UtcNow.ToString('o')
@@ -250,6 +252,8 @@ try {
             throw 'Evidence/backup destination must be outside the application and persistent-data roots.'
         }
     }
+    Add-Gate 'pinned_baseline_provenance' ($ExpectedBaselineSha.ToLowerInvariant() -eq $PinnedBaselineSha) 'Expected baseline SHA must match the verified main baseline.'
+    Add-Gate 'pinned_installer_provenance' ($ExpectedInstallerSha256.ToUpperInvariant() -eq $PinnedInstallerSha256) 'Expected installer SHA-256 must match the CI-pinned installer.'
     $pre = Get-Inventory
     $script:Evidence.pre_install_inventory = $pre
     Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
@@ -269,7 +273,7 @@ try {
         throw 'Installer filename does not match the pinned release.'
     }
     $actualHash = Get-Sha256 $resolvedInstaller
-    Add-Gate 'installer_sha256' ($actualHash -eq $ExpectedInstallerSha256.ToUpperInvariant()) 'Exact local installer SHA-256 must match CI provenance.'
+    Add-Gate 'installer_sha256' ($actualHash -eq $PinnedInstallerSha256 -and $actualHash -eq $ExpectedInstallerSha256.ToUpperInvariant()) 'Exact local installer SHA-256 must match CI provenance.'
     $script:Evidence.installer = [ordered]@{ filename = [IO.Path]::GetFileName($resolvedInstaller)
         sha256 = $actualHash; baseline_sha = $ExpectedBaselineSha.ToLowerInvariant() }
     $continue = Read-Host 'Backup and installer gates passed. Type INSTALL PAPER to launch the interactive installer'
