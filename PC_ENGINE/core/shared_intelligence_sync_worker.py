@@ -62,10 +62,11 @@ class SharedIntelligenceSyncWorker:
         )
         self.thread.start()
 
-    def stop(self) -> None:
+    def stop(self, timeout_seconds: float = 2.0) -> None:
         self.stop_event.set()
         if self.thread and self.thread.is_alive():
-            self.thread.join(timeout=2.0)
+            bounded_timeout = max(0.0, min(60.0, float(timeout_seconds)))
+            self.thread.join(timeout=bounded_timeout)
 
     def run_once(self, *, bootstrap: bool = False) -> dict[str, Any]:
         pull = (
