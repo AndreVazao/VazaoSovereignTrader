@@ -497,7 +497,7 @@ class SovereignEngine:
         intents = raw_state.get("execution_intents", {})
         financial_account = raw_state.get("financial_account", {})
         persisted_runtime_status = str(raw_state.get("runtime_status", "OFF") or "OFF").upper()
-        persisted_safe_latch = bool(raw_state.get("safe_mode_latched", persisted_runtime_status == "SAFE_MODE"))
+        persisted_safe_latch = bool(raw_state.get("safe_mode_latched", False)) or persisted_runtime_status == "SAFE_MODE"
         persisted_safe_reason = str(raw_state.get("safe_mode_reason", "") or "")
         if persisted_safe_latch:
             self.state.operational["safe_mode_latched"] = True
@@ -1065,6 +1065,10 @@ class SovereignEngine:
                     str(snapshot.exchange)
                     for snapshot in snapshots
                     if getattr(snapshot, "observation_status", "usable") in usable_statuses
+                    and (
+                        not getattr(self, "_paper_public_exchange_adapters", None)
+                        or str(snapshot.exchange) in self._paper_public_exchange_adapters
+                    )
                 })
                 radar_cfg = dict(self.config.get("radar", {}))
                 required_venues = max(1, min(10, int(radar_cfg.get("min_healthy_venues", 1))))
@@ -1180,7 +1184,7 @@ class SovereignEngine:
         self.log("ENGINE_SHUTDOWN_COMPLETED", {"active_workers": []})
         return {"status": "OFF", "active_workers": []}
 
-    def stop(self) -> None:
+    def stop(self) -> dict:
         """Request shutdown under one global join budget; never terminate producers."""
         timeout = self._shutdown_timeout()
         started_monotonic = time.monotonic()
@@ -1460,10 +1464,13 @@ class SovereignEngine:
         """
         signals: list[HealthSignal] = []
         status = str(getattr(self.state, "status", "OFF")).upper()
-        if status in {"SAFE_MODE", "KILL_SWITCH", "STOPPING"}:
+        if status in {"SAFE_MODE", "KILL_SWITCH", "STOPPING"} or bool(
+            getattr(self.state, "operational", {}).get("safe_mode_latched", False)
+        ):
             signals.append(HealthSignal(
-                f"runtime_{status.lower()}", Severity.CRITICAL,
-                "Runtime safety state blocks new entries",
+                "financial_safe_mode_latched" if bool(getattr(self.state, "operational", {}).get("safe_mode_latched", False)) else f"runtime_{status.lower()}",
+                Severity.CRITICAL,
+                "Financial safety latch blocks restart and new entries",
             ))
 
         watchdog = getattr(self.state, "watchdog", {}) or {}
@@ -2496,6 +2503,12 @@ class SovereignEngine:
                     metrics.record_ns("observer_lock_wait", acquired_ns - wait_started_ns)
                     metrics.record_ns("observer_lock_hold", released_ns - acquired_ns)
 
+    def _paper_degraded_entry_hold(self) -> bool:
+        if str(getattr(self, "mode", "PAPER")).upper() != "PAPER":
+            return False
+        market_data = dict(getattr(self.state, "operational", {}).get("paper_market_data", {}) or {})
+        return market_data.get("state") == "DEGRADED" and market_data.get("action") == "CONTINUE_PAPER_HOLD"
+
     def cycle(self) -> None:
         """Run one cycle and publish observer state after all cycle paths return."""
         started_ns = time.perf_counter_ns()
@@ -2606,6 +2619,10 @@ class SovereignEngine:
                         "stale_ok": self._ticker_is_fresh(ticker),
                     },
                 )
+
+        if self._paper_degraded_entry_hold():
+            self.log("PAPER_DEGRADED_HOLD_NEW_ENTRIES", dict(self.state.operational.get("paper_market_data", {})))
+            return
 
         for decision in allocations:
             if not bool(self.state.health_isolation.get("allow_new_tasks", True)):
