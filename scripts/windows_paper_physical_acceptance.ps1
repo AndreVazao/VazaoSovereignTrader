@@ -46,7 +46,7 @@ function Get-VstProcessObjects {
     foreach ($name in $names) {
         $items += @(Get-Process -Name $name -ErrorAction SilentlyContinue)
     }
-    return ,$items
+    return $items
 }
 function Get-VstProcesses {
     $names = @('VazaoSovereignTrader', 'VazaoSovereignTrader-MarketData',
@@ -61,7 +61,7 @@ function Get-VstProcesses {
                 private_bytes = [int64]$p.PrivateMemorySize64 }
         }
     }
-    return ,$found
+    return $found
 }
 function Get-StartupInventory {
     $tasks = @()
