@@ -450,7 +450,7 @@ try {
         if (Test-Path -LiteralPath $cadencePath) {
             $cadenceUtc = (Get-Item -LiteralPath $cadencePath).LastWriteTimeUtc
             if ($cadenceUtc -ge $sessionStartedUtc) { $lastCadenceObservedUtc = $cadenceUtc }
-            if ($null -ne $lastCadenceUtc -and $cadenceUtc -gt $lastCadenceUtc -and $cadenceUtc -ge $sessionStartedUtc) {
+            if ($null -ne $lastCadenceUtc -and $lastCadenceUtc -ge $sessionStartedUtc -and $cadenceUtc -gt $lastCadenceUtc -and $cadenceUtc -ge $sessionStartedUtc) {
                 $cadenceInterval = ($cadenceUtc - $lastCadenceUtc).TotalSeconds
                 $script:Evidence.cadence_intervals_seconds += [Math]::Round($cadenceInterval, 3)
             }
