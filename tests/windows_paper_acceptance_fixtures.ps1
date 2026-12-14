@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($OrchestratorPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-$required = @('Test-HealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStop')
+$required = @('Test-HealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
 foreach ($name in $required) {
     $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $functionAst) { throw "Missing helper function: $name" }
@@ -26,13 +26,22 @@ Assert-NoCredentialValues $envReferences
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('vst-fixture-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
+$previousLocalAppData = $env:LOCALAPPDATA
 try {
-    $manifestPath = Write-BackupManifest $temp @()
+    $env:LOCALAPPDATA = Join-Path $temp 'localappdata'
+    New-Item -ItemType Directory -Path $env:LOCALAPPDATA | Out-Null
+    $emptyInventory = [pscustomobject]@{ file_hashes = @() }
+    $emptyBackup = Save-VerifiedBackup $emptyInventory (Join-Path $temp 'backup-empty')
+    if (-not $emptyBackup.verified -or $emptyBackup.file_count -ne 0) { throw 'Empty-source backup did not verify as an empty backup.' }
+    $manifestPath = Join-Path $emptyBackup.path 'SHA256-MANIFEST.json'
     $manifestText = Get-Content -LiteralPath $manifestPath -Raw
     if ($manifestText.Trim() -ne '[]') { throw 'Empty backup manifest must be a JSON array.' }
     $emptyParsed = @(Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
     if ($emptyParsed.Count -ne 0) { throw 'Empty backup manifest did not round-trip as empty.' }
-} finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+} finally {
+    $env:LOCALAPPDATA = $previousLocalAppData
+    Remove-Item -LiteralPath $temp -Recurse -Force
+}
 
 $now = [DateTime]::UtcNow
 $sessionStart = $now.AddMinutes(-2)
