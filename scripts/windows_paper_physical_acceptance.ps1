@@ -163,11 +163,11 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
     $sourceData = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
     foreach ($sourceFile in @($Inventory.file_hashes)) {
         $sourcePath = [string]$sourceFile.path
-        if ($sourcePath.StartsWith($sourceInstall + '\\', [StringComparison]::OrdinalIgnoreCase)) {
-            $relative = $sourcePath.Substring(($sourceInstall + '\\').Length)
+        if ($sourcePath.StartsWith($sourceInstall + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            $relative = $sourcePath.Substring(($sourceInstall + '\').Length)
             $backupFile = Join-Path (Join-Path $Destination 'VazaoSovereignTrader') $relative
-        } elseif ($sourcePath.StartsWith($sourceData + '\\', [StringComparison]::OrdinalIgnoreCase)) {
-            $relative = $sourcePath.Substring(($sourceData + '\\').Length)
+        } elseif ($sourcePath.StartsWith($sourceData + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            $relative = $sourcePath.Substring(($sourceData + '\').Length)
             $backupFile = Join-Path (Join-Path $Destination 'VazaoSovereignTraderData') $relative
         } else {
             throw "Inventory file is outside the approved backup roots: $sourcePath"
