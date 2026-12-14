@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import ssl
 import threading
 from pathlib import Path
 from typing import Any, Dict, List
@@ -23,6 +24,8 @@ def configure_ccxt_transport(client):
     password = os.getenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "")
     if bool(username) != bool(password):
         raise ValueError("proxy authentication requires both VST_CCXT_HTTPS_PROXY_USERNAME and VST_CCXT_HTTPS_PROXY_PASSWORD")
+    if (username or password) and not explicit_proxy:
+        raise ValueError("proxy authentication credentials require VST_CCXT_HTTPS_PROXY")
     if explicit_proxy:
         try:
             parsed_proxy = urlsplit(explicit_proxy)
@@ -62,7 +65,10 @@ def configure_ccxt_transport(client):
             with resolved_ca.open("rb") as handle:
                 if not handle.read(1):
                     raise ValueError("CA bundle file is empty")
-        except (OSError, RuntimeError, ValueError) as exc:
+            # Parse the supplied CA file now so a malformed bundle is rejected
+            # during startup, not surfaced later as an opaque exchange TLS error.
+            ssl.create_default_context(cafile=str(resolved_ca))
+        except (OSError, RuntimeError, ValueError, ssl.SSLError) as exc:
             raise ValueError(f"VST_CCXT_CA_BUNDLE is not a readable CA bundle file ({type(exc).__name__})") from None
         # requests verifies the exchange's TLS chain against this additional trust
         # bundle. Verification remains enabled; no CERT_NONE or verify=False path.
