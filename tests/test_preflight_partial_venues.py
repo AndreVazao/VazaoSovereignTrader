@@ -71,6 +71,7 @@ def test_engine_paper_preflight_falls_back_to_healthy_radar_venues():
     engine.exchanges = {"binance": Exchange(ticker_error=OSError("geo blocked"))}
     engine.rules = Rules()
     engine.paper_collector = SimpleNamespace(radar=Radar())
+    engine._paper_public_exchange_adapters = {"okx": Exchange()}
     engine.state = RuntimeState()
     engine.lock = threading.RLock()
     engine.preflight_done = False
