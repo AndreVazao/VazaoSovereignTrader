@@ -80,7 +80,7 @@ def test_collector_ignores_observation_only_radar_prices(tmp_path: Path):
         )],
         [],
     )
-    collector.radar.pressure = lambda _snapshots: {}
+    collector.radar.last_pressure = {"BTC/USDT": 0.42}
     collector.confluence.evaluate_and_record = lambda **kwargs: (
         captured.append(kwargs) or SimpleNamespace(risk_authorized=False, recorded=True)
     )
@@ -91,6 +91,7 @@ def test_collector_ignores_observation_only_radar_prices(tmp_path: Path):
         assert len(captured) == 1
         assert captured[0]["price"] == _ohlcv()[-1][4]
         assert captured[0]["price"] != 999_999.0
+        assert captured[0]["radar_pressure"] == 0.42
     finally:
         collector.stop()
 
