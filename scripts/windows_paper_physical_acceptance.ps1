@@ -240,7 +240,7 @@ try {
     }
     Add-Gate 'paper_health' $ready 'Loopback health endpoint returned HTTP 200 while explicit PAPER config was verified.'
     $deadline = (Get-Date).AddMinutes($SessionMinutes)
-    $cadencePath = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\\market-data\\radar\\market_data_health.json'
+    $cadencePath = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\radar\market_data_health.json'
     $lastCpu = $proc.TotalProcessorTime
     $lastAt = [DateTime]::UtcNow
     while ([DateTime]::UtcNow -lt $deadline) {
@@ -297,9 +297,9 @@ try {
 catch {
     if ($proc -and -not $proc.HasExited) {
         try {
-            $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\\stop_market_data_service.ps1'
+            $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
             if (Test-Path -LiteralPath $stopScriptOnFailure) {
-                & (Join-Path $env:WINDIR 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
+                & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
             }
             $proc.CloseMainWindow() | Out-Null
             [void]$proc.WaitForExit(30000)
