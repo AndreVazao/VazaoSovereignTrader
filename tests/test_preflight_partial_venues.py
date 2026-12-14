@@ -60,7 +60,7 @@ def test_engine_paper_preflight_falls_back_to_healthy_radar_venues():
     from PC_ENGINE.core.engine import RuntimeState, SovereignEngine
 
     class Radar:
-        def snapshot(self):
+        def snapshot(self, stop_event=None):
             return ([SimpleNamespace(exchange="okx", observation_status="usable_for_descriptive_analysis_only")], [])
         def collection_metrics(self):
             return {"venues": {"okx": {"successes": 1}}}
