@@ -233,6 +233,8 @@ function Start-MarketDataService([string]$InstallRoot, [string]$DataRoot) {
     $script:MarketDataServiceStartedAtMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $arguments = '--app-dir "{0}" --data-dir "{1}"' -f $InstallRoot, $DataRoot
     $serviceProc = Start-Process -FilePath $serviceExe -ArgumentList $arguments -WorkingDirectory $InstallRoot -PassThru
+    $script:MarketDataServiceProcess = $serviceProc
+    $script:MarketDataSupervisorLaunchedByThisRun = $true
     $ready = $false
     for ($i = 0; $i -lt 90; $i++) {
         $serviceProc.Refresh()
@@ -482,6 +484,7 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
 }
 $proc = $null
 $marketDataServiceProc = $null
+$script:MarketDataServiceProcess = $null
 $hostLaunchedByThisRun = $false
 $marketDataSupervisorLaunchedByThisRun = $false
 $script:MarketDataServiceStartedAtMs = [int64]0
@@ -846,17 +849,17 @@ catch {
                     $script:Evidence.failure_cleanup_api_stop = [ordered]@{ confirmed = $false; error_type = $_.Exception.GetType().Name }
                 }
             }
-            if ($marketDataSupervisorLaunchedByThisRun) {
+            if ($marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun) {
                 $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
                 $helperConfirmed = $false
                 if (Test-Path -LiteralPath $stopScriptOnFailure) {
                     & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
                     $helperExitCode = $LASTEXITCODE
-                    try { $helperConfirmed = ($helperExitCode -eq 0) -and [bool](Wait-MarketDataServiceStopped $marketDataServiceProc (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\market_data_service_health.json') 30) } catch { $helperConfirmed = $false }
+                    try { $helperConfirmed = ($helperExitCode -eq 0) -and [bool](Wait-MarketDataServiceStopped $script:MarketDataServiceProcess (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\market_data_service_health.json') 30) } catch { $helperConfirmed = $false }
                     $script:Evidence.failure_cleanup_supervisor = [ordered]@{ helper_exit_code = $helperExitCode; stopped_confirmed = $helperConfirmed }
                 } else { $script:Evidence.failure_cleanup_supervisor = [ordered]@{ helper_exit_code = $null; stopped_confirmed = $false } }
             }
-            if (($hostLaunchedByThisRun -and -not $script:Evidence.failure_cleanup_api_stop.confirmed) -or ($marketDataSupervisorLaunchedByThisRun -and -not $script:Evidence.failure_cleanup_supervisor.stopped_confirmed)) {
+            if (($hostLaunchedByThisRun -and -not $script:Evidence.failure_cleanup_api_stop.confirmed) -or (($marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun) -and -not $script:Evidence.failure_cleanup_supervisor.stopped_confirmed)) {
                 $script:Evidence.failure_cleanup_operator_warning = 'Shutdown is unconfirmed. Verify engine and supervisor are OFF before any rollback; do not delete, replace or restore the live Learning Vault.'
             }
             if ($proc) {
