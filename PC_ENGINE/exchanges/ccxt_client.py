@@ -77,9 +77,26 @@ def configure_ccxt_transport(client):
             ssl.create_default_context(cafile=str(resolved_ca))
         except (OSError, RuntimeError, ValueError, ssl.SSLError) as exc:
             raise ValueError(f"VST_CCXT_CA_BUNDLE is not a readable CA bundle file ({type(exc).__name__})") from None
-        # requests verifies the exchange's TLS chain against this additional trust
-        # bundle. Verification remains enabled; no CERT_NONE or verify=False path.
-        session.verify = str(resolved_ca)
+        # CCXT passes verify=self.verify and validateServerSsl=True on every
+        # request. That explicit True overrides session.verify, so install a
+        # per-session request shim that pins the validated CA bundle at the
+        # actual requests boundary. Never disable verification and never trust
+        # ambient proxy/netrc settings.
+        ca_path = str(resolved_ca)
+        session.verify = ca_path
+        if not getattr(session, "_vst_ca_request_installed", False):
+            original_request = session.request
+
+            session._vst_ca_bundle = ca_path
+
+            def _request_with_vst_ca(method, url, **kwargs):
+                kwargs["verify"] = session._vst_ca_bundle
+                return original_request(method, url, **kwargs)
+
+            session.request = _request_with_vst_ca
+            session._vst_ca_request_installed = True
+        else:
+            session._vst_ca_bundle = ca_path
     return client
 
 class CcxtExchangeClient(ExchangeClient):
