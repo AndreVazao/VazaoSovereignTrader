@@ -802,8 +802,21 @@ class SovereignEngine:
             return
         preflight = self.run_preflight()
         if self.config.get("engine", {}).get("preflight_required", True) and not preflight["ok"]:
-            self._enter_safe_state("preflight_failed", preflight)
-            self.log("PREFLIGHT_BLOCKED_START", preflight)
+            if self.mode == "PAPER":
+                # Missing public market data is an operational HOLD, not a
+                # financial safety event. Do not persist a financial latch.
+                self.state.operational["paper_market_data"] = {
+                    "state": "UNAVAILABLE",
+                    "action": "HOLD_NO_PUBLIC_DATA",
+                    "preflight": preflight,
+                    "private_account_access": False,
+                    "order_authority": False,
+                }
+                self.state.status = "OFF"
+                self.log("PAPER_START_HELD_NO_PUBLIC_DATA", preflight)
+            else:
+                self._enter_safe_state("preflight_failed", preflight)
+                self.log("PREFLIGHT_BLOCKED_START", preflight)
             return
         if self.state.execution_intents:
             # Recovery is a mandatory dependency for unresolved execution intents.
