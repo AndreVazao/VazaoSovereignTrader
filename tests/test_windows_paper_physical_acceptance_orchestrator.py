@@ -278,3 +278,18 @@ def test_windows_paper_acceptance_autostart_scan_checks_task_arguments_and_short
     assert "$_.Arguments" in script
     assert "$_.TaskPath" in script
     assert "$shortcut.TargetPath" in script
+
+
+def test_windows_paper_acceptance_starts_and_stops_public_market_data_supervisor_twice():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Test-MarketDataServiceHealthPayload" in script
+    assert "function Start-MarketDataService" in script
+    assert "function Wait-MarketDataServiceStopped" in script
+    assert "VazaoSovereignTrader-MarketDataService.exe" in script
+    assert "market_data_service_health.json" in script
+    assert "market_data_health.json" in script
+    assert script.count("Start-MarketDataService $installRoot $marketDataRoot") == 2
+    assert script.count("Wait-MarketDataServiceStopped $marketDataServiceProc") >= 2
+    assert "public_market_data_supervisor_running" in script
+    assert "restart_public_market_data_supervisor_running" in script
+    assert "restart_public_market_data_supervisor_stopped" in script

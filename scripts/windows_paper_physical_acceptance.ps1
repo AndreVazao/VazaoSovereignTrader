@@ -194,6 +194,66 @@ function Test-EngineStoppedHealthPayload($Payload) {
     $engineStatus = [string]$Payload.engine_status
     return ($Payload.engine_running -eq $false -and $engineStatus -ceq 'OFF')
 }
+function Test-MarketDataServiceHealthPayload($Payload) {
+    if ($null -eq $Payload) { return $false }
+    return (
+        [string]$Payload.service -ceq 'vst_public_market_data' -and
+        [string]$Payload.status -ceq 'RUNNING' -and
+        $Payload.all_workers_running -eq $true -and
+        $Payload.all_worker_heartbeats_fresh -eq $true -and
+        $Payload.paper_only -eq $true -and
+        $Payload.private_account_access -eq $false -and
+        $Payload.orders_submitted -eq $false -and
+        $Payload.execution_authorized -eq $false
+    )
+}
+function Start-MarketDataService([string]$InstallRoot, [string]$DataRoot) {
+    $serviceExe = Join-Path $InstallRoot 'VazaoSovereignTrader-MarketDataService.exe'
+    if (-not (Test-Path -LiteralPath $serviceExe -PathType Leaf)) {
+        throw 'Packaged public market-data supervisor executable is missing.'
+    }
+    $healthPath = Join-Path $DataRoot 'market_data_service_health.json'
+    $arguments = '--app-dir "{0}" --data-dir "{1}"' -f $InstallRoot, $DataRoot
+    $serviceProc = Start-Process -FilePath $serviceExe -ArgumentList $arguments -WorkingDirectory $InstallRoot -PassThru
+    $ready = $false
+    for ($i = 0; $i -lt 90; $i++) {
+        $serviceProc.Refresh()
+        if ($serviceProc.HasExited) { throw "Public market-data supervisor exited before healthy status: $($serviceProc.ExitCode)" }
+        $payload = $null
+        try {
+            if (Test-Path -LiteralPath $healthPath -PathType Leaf) {
+                $payload = Get-Content -LiteralPath $healthPath -Raw | ConvertFrom-Json -ErrorAction Stop
+            }
+        } catch { $payload = $null }
+        if ($null -ne $payload -and -not [string]::IsNullOrWhiteSpace([string]$payload.shutdown_reason)) {
+            throw ("Public market-data supervisor reported shutdown reason: " + [string]$payload.shutdown_reason)
+        }
+        if (Test-MarketDataServiceHealthPayload $payload) { $ready = $true; break }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $ready) { throw 'Public market-data supervisor did not reach RUNNING with all fresh workers within 90 seconds.' }
+    return $serviceProc
+}
+function Wait-MarketDataServiceStopped($ServiceProcess, [string]$HealthPath, [int]$TimeoutSeconds = 30) {
+    if ($null -eq $ServiceProcess) { throw 'Market-data supervisor process handle is missing.' }
+    $healthStopped = $false
+    for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
+        $ServiceProcess.Refresh()
+        if (Test-Path -LiteralPath $HealthPath -PathType Leaf) {
+            try {
+                $payload = Get-Content -LiteralPath $HealthPath -Raw | ConvertFrom-Json -ErrorAction Stop
+                if ([string]$payload.service -ceq 'vst_public_market_data' -and
+                    [string]$payload.status -ceq 'STOPPED' -and
+                    [string]$payload.shutdown_reason -cne 'worker_shutdown_timeout') {
+                    $healthStopped = $true
+                }
+            } catch { }
+        }
+        if ($healthStopped -and $ServiceProcess.HasExited) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    throw 'Public market-data supervisor did not exit after confirmed cooperative STOPPED; no force-kill is permitted.'
+}
 function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
     if ($null -eq $Node) { return }
     if ($Node -is [System.Collections.IDictionary]) {
@@ -390,6 +450,7 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
         manifest_sha256 = Get-Sha256 $manifestPath; verified = $true }
 }
 $proc = $null
+$marketDataServiceProc = $null
 $apiBaseUri = $null
 $apiToken = $null
 $script:ValidatedEvidenceRoot = $null
@@ -533,8 +594,17 @@ try {
         Start-Sleep -Seconds 1
     }
     Add-Gate 'paper_health' $ready 'Health body confirms service, PAPER mode and engine_running=true.'
+    $marketDataRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data'
+    $marketDataHealthPath = Join-Path $marketDataRoot 'market_data_service_health.json'
+    $cadencePath = Join-Path $marketDataRoot 'radar\market_data_health.json'
+    $marketDataServiceProc = Start-MarketDataService $installRoot $marketDataRoot
+    Add-Gate 'public_market_data_supervisor_running' ($null -ne $marketDataServiceProc -and -not $marketDataServiceProc.HasExited) 'Manual supervisor start confirms all public workers healthy and PAPER-only.'
+    $script:Evidence.market_data_supervisor = [ordered]@{
+        initial_pid = [int]$marketDataServiceProc.Id
+        initial_status = 'RUNNING'
+        health_path = $marketDataHealthPath
+    }
     $deadline = (Get-Date).AddMinutes($SessionMinutes)
-    $cadencePath = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\radar\market_data_health.json'
     $lastCpuByPid = @{}
     foreach ($item in @(Get-VstProcessObjects)) { $lastCpuByPid[[string]$item.Id] = $item.TotalProcessorTime.TotalSeconds }
     $sessionStartedUtc = [DateTime]::UtcNow
@@ -548,7 +618,14 @@ try {
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 10
         $proc.Refresh()
-        if ($proc.HasExited) { throw "Engine exited during PAPER session: $($proc.ExitCode)" }
+        if ($proc.HasExited) { throw "API host exited during PAPER session: $($proc.ExitCode)" }
+        $marketDataServiceProc.Refresh()
+        if ($marketDataServiceProc.HasExited) { throw 'Public market-data supervisor exited during the PAPER session.' }
+        $serviceHealthPayload = $null
+        try { $serviceHealthPayload = Get-Content -LiteralPath $marketDataHealthPath -Raw | ConvertFrom-Json -ErrorAction Stop } catch { }
+        if (-not (Test-MarketDataServiceHealthPayload $serviceHealthPayload)) {
+            throw 'Public market-data supervisor or one of its workers became unhealthy during the PAPER session.'
+        }
         $now = [DateTime]::UtcNow
         $elapsed = ($now - $lastAt).TotalSeconds
         $totalPrivateBytes = [int64]0
@@ -611,6 +688,8 @@ try {
         & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
         if ($LASTEXITCODE -ne 0) { throw 'Graceful market-data stop helper failed.' }
     }
+    $marketDataStopped = Wait-MarketDataServiceStopped $marketDataServiceProc $marketDataHealthPath 30
+    Add-Gate 'public_market_data_supervisor_stopped' $marketDataStopped 'Supervisor health is STOPPED and its process exited cooperatively.'
     Add-Gate 'authenticated_stop_api' ([bool]$script:Evidence.stop_api_requested) 'Authenticated POST /stop confirms engine OFF, STOPPED and no active workers.'
     $proc.Refresh()
     Add-Gate 'api_host_retained_after_stop' (-not $proc.HasExited) 'The local API host remains alive for controlled restart and local status; engine workers are stopped.'
@@ -639,6 +718,9 @@ try {
     Add-Gate 'cadence_observed' ([bool]$cadenceAssessment.passed) 'Requires three advancing intervals, an update during this session, and final mtime age <=30 seconds.'
     $restartStartResult = Invoke-AuthenticatedEngineStart $apiBaseUri $apiToken
     Add-Gate 'authenticated_restart_api' ($restartStartResult.ok -eq $true -and [string]$restartStartResult.mode -ceq 'PAPER') 'Restart uses authenticated POST /start on the existing local API host; no second process or port bind.'
+    $marketDataServiceProc = Start-MarketDataService $installRoot $marketDataRoot
+    Add-Gate 'restart_public_market_data_supervisor_running' ($null -ne $marketDataServiceProc -and -not $marketDataServiceProc.HasExited) 'The same packaged public supervisor is manually restarted with all workers healthy.'
+    $script:Evidence.market_data_supervisor.restart_pid = [int]$marketDataServiceProc.Id
     $restartReady = $false
     for ($i = 0; $i -lt 60; $i++) {
         $proc.Refresh()
@@ -669,6 +751,9 @@ try {
         & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
         if ($LASTEXITCODE -ne 0) { throw 'Restart market-data stop helper failed.' }
     }
+    $restartMarketDataStopped = Wait-MarketDataServiceStopped $marketDataServiceProc $marketDataHealthPath 30
+    Add-Gate 'restart_public_market_data_supervisor_stopped' $restartMarketDataStopped 'Second supervisor shutdown is confirmed by health and process exit.'
+    $script:Evidence.market_data_supervisor.final_status = 'STOPPED'
     Add-Gate 'restart_authenticated_stop_api' ([bool]$script:Evidence.restart_stop_api_requested) 'Authenticated POST /stop confirms engine OFF, STOPPED and no active workers after restart.'
     $proc.Refresh()
     Add-Gate 'api_host_retained_after_restart_stop' (-not $proc.HasExited) 'The same local API host remains available after the second engine stop.'
@@ -694,13 +779,16 @@ try {
 catch {
     try {
         $cleanupWorkers = @(Get-VstWorkerProcessObjects)
-        if (($proc -and -not $proc.HasExited) -or $cleanupWorkers.Count -gt 0) {
+        if (($proc -and -not $proc.HasExited) -or ($marketDataServiceProc -and -not $marketDataServiceProc.HasExited) -or $cleanupWorkers.Count -gt 0) {
             if ($apiBaseUri -and $apiToken -and $proc -and -not $proc.HasExited) {
                 try { [void](Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken) } catch { }
             }
             $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\stop_market_data_service.ps1'
             if (Test-Path -LiteralPath $stopScriptOnFailure) {
                 & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
+                if ($marketDataServiceProc) {
+                    try { [void](Wait-MarketDataServiceStopped $marketDataServiceProc (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\market_data_service_health.json') 30) } catch { }
+                }
             }
             if ($proc) {
                 $proc.Refresh()

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($OrchestratorPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-MinimumAvailableRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
+$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-MinimumAvailableRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Test-MarketDataServiceHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
 foreach ($name in $required) {
     $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $functionAst) { throw "Missing helper function: $name" }
@@ -29,6 +29,10 @@ if (Test-HealthPayload $badMode) { throw 'LIVE health fixture incorrectly accept
 if (Test-HealthPayload $stopped) { throw 'Stopped engine health fixture incorrectly accepted.' }
 if (-not (Test-EngineStoppedHealthPayload $stopped)) { throw 'OFF engine fixture incorrectly rejected.' }
 if (Test-EngineStoppedHealthPayload $goodHealth) { throw 'RUNNING engine incorrectly accepted as stopped.' }
+$goodMarketData = '{"service":"vst_public_market_data","status":"RUNNING","all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}' | ConvertFrom-Json
+$badMarketData = '{"service":"vst_public_market_data","status":"DEGRADED","all_workers_running":false,"all_worker_heartbeats_fresh":false,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}' | ConvertFrom-Json
+if (-not (Test-MarketDataServiceHealthPayload $goodMarketData)) { throw 'Healthy public market-data supervisor fixture rejected.' }
+if (Test-MarketDataServiceHealthPayload $badMarketData) { throw 'Degraded public market-data supervisor fixture incorrectly accepted.' }
 
 $nestedCredential = '{"mode":"PAPER","exchanges":{"binance":{"settings":{"api_key":"must-not-pass"}}}}' | ConvertFrom-Json
 $credentialRejected = $false

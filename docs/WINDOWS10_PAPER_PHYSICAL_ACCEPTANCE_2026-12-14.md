@@ -185,3 +185,12 @@ The API start call is only made after the installed configuration has been posit
 - The destination volume must be a local fixed disk with free space greater than the full measured backup size plus 2 GiB headroom.
 - The automated backup covers the installed app and persistent-data roots under LOCALAPPDATA. Source checkouts, untracked repository files and downloaded CI artifacts outside those roots require a separate SHA-256 backup and explicit operator acknowledgement.
 - The packaged token helper creates/preserves only VST_LOCAL_TOKEN after separate approval. The value is inherited by the child API process but never recorded in evidence.
+
+
+## Public Market Data supervisor lifecycle
+
+The acceptance script starts the packaged `VazaoSovereignTrader-MarketDataService.exe` manually after the engine is PAPER-ready. It waits for the supervisor health file to report `RUNNING`, all workers running with fresh heartbeats, and public-only/no-order flags. The session samples the worker health continuously and measures cadence from the market-data worker's heartbeat file.
+
+After each engine stop, the script requests cooperative supervisor shutdown through the installed stop helper and waits for both `status=STOPPED` and supervisor process exit. The restart cycle starts the engine through authenticated `POST /start`, starts the supervisor again manually, validates its workers, and stops it again. The API host remains available for local control while the engine and supervisor workers are OFF.
+
+No Windows service, scheduled task, Startup entry, unattended restart or force-kill is used.

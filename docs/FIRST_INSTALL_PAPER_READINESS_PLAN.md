@@ -532,3 +532,7 @@ The automated backup in PR #619 covers only `%LOCALAPPDATA%\VazaoSovereignTrader
 
 ### Local token setup
 The orchestrator requires the installed `scripts\ensure_windows_token.ps1` helper, asks for a separate `CONFIGURE LOCAL TOKEN` approval, preserves or creates only the per-user `VST_LOCAL_TOKEN`, and places that value in the orchestrator process environment so the child API host inherits it. The token is not an exchange credential and is never written to evidence. The API host must bind exactly to `127.0.0.1`; ambiguous `localhost`/IPv6 configurations are rejected.
+
+
+### Public Market Data supervisor lifecycle
+The acceptance script must manually start `VazaoSovereignTrader-MarketDataService.exe` after the PAPER engine starts, verify the supervisor health payload (`RUNNING`, all workers running/fresh, public-only flags), monitor it throughout the session, and use the packaged cooperative stop helper. The same supervisor is manually started again after the engine restart and stopped again before the final result. The API host remains alive; the supervisor and its child workers must be stopped. No Windows service, scheduled task or autostart is created.
