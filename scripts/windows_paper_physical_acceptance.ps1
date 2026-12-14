@@ -240,6 +240,7 @@ try {
     }
     Add-Gate 'paper_health' $ready 'Loopback health endpoint returned HTTP 200 while explicit PAPER config was verified.'
     $deadline = (Get-Date).AddMinutes($SessionMinutes)
+    $cadencePath = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\\market-data\\radar\\market_data_health.json'
     $lastCpu = $proc.TotalProcessorTime
     $lastAt = [DateTime]::UtcNow
     while ([DateTime]::UtcNow -lt $deadline) {
@@ -255,7 +256,8 @@ try {
             private_bytes = [int64]$proc.PrivateMemorySize64
             working_set_bytes = [int64]$proc.WorkingSet64
             cpu_pct_machine = [Math]::Round($cpuPct, 2)
-            available_ram_bytes = [int64]$osNow.FreePhysicalMemory * 1024 }
+            available_ram_bytes = [int64]$osNow.FreePhysicalMemory * 1024
+            cadence_file_last_write_utc = if (Test-Path -LiteralPath $cadencePath) { (Get-Item -LiteralPath $cadencePath).LastWriteTimeUtc.ToString('o') } else { $null } }
         $script:Evidence.samples += $sample
         if ($sample.private_bytes -gt 900MB -or $sample.available_ram_bytes -lt 300MB -or $sample.cpu_pct_machine -gt 70) {
             throw 'Hard resource ceiling exceeded; initiating fail-closed stop.'
@@ -272,9 +274,37 @@ try {
         if (-not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively; do not kill or uninstall it.' }
     }
     Add-Gate 'graceful_stop' ($proc.HasExited) 'Engine exited after controlled session.'
-    $script:Evidence.result = 'PASS'
+    $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
+    $restartReady = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        $proc.Refresh()
+        if ($proc.HasExited) { throw 'Engine exited during controlled restart.' }
+        try {
+            $restartResponse = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
+            if ($restartResponse.StatusCode -eq 200) { $restartReady = $true; break }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    Add-Gate 'manual_restart_health' $restartReady 'A second explicit PAPER start returned HTTP 200.'
+    if ($proc -and -not $proc.HasExited) {
+        $proc.CloseMainWindow() | Out-Null
+        if (-not $proc.WaitForExit(30000)) { throw 'Restarted engine did not stop cooperatively.' }
+    }
+    Add-Gate 'restart_stop' ($proc.HasExited) 'Restarted engine exited cooperatively.'
+    $script:Evidence.reboot_check = 'NOT_PERFORMED_BY_AUTOMATION_NO_AUTOSTART; operator must reboot manually and verify no VST process starts.'
+    $script:Evidence.result = 'PASS_WITH_REBOOT_CHECK_PENDING'
 }
 catch {
+    if ($proc -and -not $proc.HasExited) {
+        try {
+            $stopScriptOnFailure = Join-Path (Join-Path $env:LOCALAPPDATA 'VazaoSovereignTrader') 'scripts\\stop_market_data_service.ps1'
+            if (Test-Path -LiteralPath $stopScriptOnFailure) {
+                & (Join-Path $env:WINDIR 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScriptOnFailure
+            }
+            $proc.CloseMainWindow() | Out-Null
+            [void]$proc.WaitForExit(30000)
+        } catch { }
+    }
     $script:Evidence.failure = $_.Exception.Message
     $script:Evidence.result = 'FAIL'
     Write-Error ("Acceptance stopped fail-closed: " + $_.Exception.Message)
@@ -289,4 +319,4 @@ finally {
     Write-Host ("Evidence: " + $report)
     Write-Host ("RESULT: " + $script:Evidence.result)
 }
-if ($script:Evidence.result -ne 'PASS') { exit 1 }
+if ($script:Evidence.result -ne 'PASS' -and $script:Evidence.result -ne 'PASS_WITH_REBOOT_CHECK_PENDING') { exit 1 }
