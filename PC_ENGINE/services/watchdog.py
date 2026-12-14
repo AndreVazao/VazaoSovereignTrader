@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import re
 import socket
 import time
 from dataclasses import dataclass
+
+from PC_ENGINE.exchanges.ccxt_client import redact_transport_secrets
 
 
 @dataclass
@@ -17,8 +18,7 @@ class Watchdog:
     @staticmethod
     def _safe_exception_reason(exc: Exception) -> str:
         # requests/urllib3 may include authenticated proxy URLs in exception text.
-        message = re.sub(r"(?i)(https?://)[^\s/@]+@", r"\1[redacted]@", str(exc))
-        return f"{type(exc).__name__}: {message}"
+        return f"{type(exc).__name__}: {redact_transport_secrets(exc)}"
 
     def __init__(self, host: str = "8.8.8.8", port: int = 53, timeout: float = 3.0):
         self.host = host
