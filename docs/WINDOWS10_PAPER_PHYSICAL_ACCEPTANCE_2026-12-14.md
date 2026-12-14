@@ -1,0 +1,166 @@
+# Windows 10 PAPER Physical Acceptance Checkpoint — 2026-12-14
+
+## Purpose and authority boundary
+
+This checkpoint prepares the first physical acceptance on the target Windows 10 PC (approximately 3 GB RAM). The only permitted operating mode is PAPER with public/read-only market data. This document does not authorize LIVE/REAL, exchange credentials, real orders, transfers, automatic promotion, unattended boot execution, or a merge.
+
+The installer must remain manual-first. The operator may approve one controlled install/start session after the pre-install inventory and backup gates pass. Reboot must leave VST stopped; the operator starts it again explicitly after checking status. Do not add a Windows service, scheduled task, startup folder entry, or restart-on-failure policy during first acceptance.
+
+## Verified GitHub baseline
+
+- Repository: `AndreVazao/VazaoSovereignTrader`
+- Default branch: `main`
+- Baseline commit: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`
+- Baseline short SHA: `17a5bc9`
+- PR #618 merged by repository owner at 2026-12-14 11:00:30 UTC; merge commit is the baseline above.
+- Open PR count observed: 0.
+- Open issues observed: #605 (main protection/required CI) and #560 (PAPER collector shutdown/resource budgets).
+- User-reported local suite at checkpoint: 1983 passed / 7 skipped. E1–E4 reported demonstrated in isolated PAPER. These are recorded as operator-supplied evidence, not re-executed by this document.
+
+### CI evidence for baseline
+
+- Python tests run: [49270884389](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884389) — completed success.
+- Trading engine PAPER smoke: [49270884336](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884336) — completed success.
+- Windows EXE workflow: [49270884265](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884265) — EXE build/smoke/package completed success; installer lifecycle job was still in progress at the time this checkpoint was authored.
+- Therefore, the baseline is NOT certified as a fully green Windows installer run until run 49270884265 concludes success and both jobs/artifacts are verified for this exact SHA.
+
+## Exact release artefact — release gate (must be filled from CI, never guessed)
+
+Expected installer filename from the workflow: `VazaoSovereignTrader-Setup-2026.11.1.exe`.
+
+- Workflow run: `49270884265`
+- Required head SHA: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`
+- Installer artifact name: `vazaosovereigntrader-windows-installer`
+- Installer artifact ID: PENDING successful installer job upload.
+- Installer file SHA-256: PENDING successful installer job log/artifact verification.
+- EXE ZIP artifact name: `vazaosovereigntrader-windows`
+- EXE ZIP artifact ID observed: `16743330805`
+- EXE ZIP artifact is not a substitute for the signed-off installer executable.
+- No release/tag was present at baseline inspection.
+
+Do not install until the workflow run is completed successfully, the installer artifact belongs to the exact baseline SHA, the exact installer filename is identified, and SHA-256 is recorded independently from the downloaded file. Compare the local hash with the CI-produced hash before execution. If any value is missing or differs, stop (FAIL).
+
+## First-install acceptance sequence
+
+### Gate 0 — target readiness
+
+Record Windows edition/build, architecture, CPU model/logical cores, physical RAM, free disk, available RAM, power state, and current VST processes. Confirm Windows 10 and at least 3 GB physical RAM. Close memory-heavy applications. Do not disable Defender, firewall, TLS, or Windows security controls to make installation pass.
+
+### Gate 1 — read-only pre-install inventory
+
+Run the packaged diagnostic helper only if it exists; before installation use a separate read-only inventory. Record:
+- Existing VST installation paths, executable versions, sizes and SHA-256.
+- Existing config files and their SHA-256; do not copy secret values into the report.
+- Existing VST processes, PIDs, working set and private bytes.
+- Scheduled tasks/services/startup entries whose names or executable paths identify VST.
+- Existing persistent data and Learning Vault file inventory, sizes, timestamps and SHA-256.
+- Available disk and RAM.
+
+Inventory must not start/stop processes, change config, create tasks, or read/export exchange secrets. If an old install or vault is found, preserve it until a verified backup exists.
+
+### Gate 2 — verified backup before any mutation
+
+Create a timestamped backup outside the application install directory and outside the live vault directory. Include the Learning Vault database and its SQLite WAL/SHM companions if present, plus the operator's local configuration and user-owned VST data needed for rollback. Use the SQLite backup API for a consistent database snapshot where supported; do not copy a live SQLite database file alone while writes may be in progress.
+
+For every backup file, record relative path, byte size and SHA-256 in a manifest. Verify the copied database with SQLite `PRAGMA integrity_check` and expected schema/tables. Re-hash the backup after verification. Never overwrite an earlier backup. Do not delete the source. If the vault cannot be safely quiesced or backed up, abort installation (FAIL).
+
+### Gate 3 — installer integrity and installation
+
+Verify the exact installer filename, source workflow run, head SHA and SHA-256. Run the user-local installer; no administrator elevation unless the installer explicitly requires it and a separate decision is made. Do not use silent unattended installation for the physical first run. Confirm that installation:
+- installs under `%LOCALAPPDATA%\\VazaoSovereignTrader`;
+- preserves existing local config and user data;
+- does not launch VST;
+- does not create VST scheduled tasks or startup entries;
+- does not delete or relocate the separate Learning Vault.
+
+Re-run inventory and compare. Any unexpected task, service, startup entry, process, config mutation or vault hash change is FAIL and triggers rollback.
+
+### Gate 4 — PAPER configuration verification
+
+Before start, validate the installed `config\\config.local.json`:
+- `mode = PAPER`;
+- `radar.observational_only = true` (or fail-closed equivalent);
+- `autonomous_execution.allow_real = false`;
+- `autonomous_execution.auto_promote_real = false`;
+- any REAL/fast-path authorization remains disabled;
+- no exchange API key/secret/passphrase is present or required;
+- local API binds only to loopback (127.0.0.1), not LAN/WAN;
+- no proxy or custom CA secrets are written into diagnostics.
+
+Public market data must be unauthenticated/read-only. If config cannot be proven PAPER-only, do not launch.
+
+Generate/preserve only the local VST control token with the packaged helper. It is not an exchange credential; never put its value in logs, reports, screenshots or GitHub.
+
+### Gate 5 — controlled start and PAPER session
+
+Start the installed engine explicitly as the Windows user. Verify `GET http://127.0.0.1:8765/health`, authenticated status, runtime mode PAPER, market-data collector status, and explicit HOLD when market data is insufficient. Verify that no REAL execution path or order submission is attempted.
+
+Keep the first acceptance session bounded: 30 minutes initially, then extend only if all resource and data-quality gates remain PASS. Record UTC start/end, process tree, data timestamps, venue/symbol health, collector request counts, polling cadence, errors, skipped symbols and resource samples.
+
+### Resource budget for ~3 GB RAM
+
+These are conservative acceptance ceilings, not claims about measured current performance:
+- VST total private bytes (engine plus its VST workers): target <= 700 MiB; hard FAIL at > 900 MiB sustained for 5 minutes.
+- System available physical RAM: keep >= 450 MiB; FAIL if below 300 MiB for 60 seconds or Windows begins paging heavily/unresponsive.
+- VST CPU: target <= 25% of total machine capacity averaged over 5 minutes; investigate > 40% for 5 minutes; FAIL > 70% for 60 seconds or material desktop starvation.
+- No unbounded worker/process growth; process count and private bytes must stabilize after warm-up.
+- Disk: preserve at least 2 GiB free before starting and no uncontrolled log/database growth.
+- Use the adaptive resource manager's detected budget and collector's configured limits; do not override safety caps to force throughput.
+
+### Cadence and learning evidence
+
+D4 is accepted as a known throughput limitation for this first physical installation. Keep venue × symbol requests serial and bounded; do not introduce unsafe parallelism. Measure actual observed cadence rather than promising a fixed rate:
+- capture timestamp intervals per venue/symbol and OHLCV timeframe;
+- distinguish requested, completed, stale, rejected and skipped samples;
+- report median, p95 and worst interval over the session;
+- record rate-limit responses, timeouts, retries and venue health transitions;
+- confirm no data is presented as fresh when stale/missing.
+
+Learning must be evidence-driven and PAPER-only. Record database row/event counts before and after the session, accepted/rejected evidence counts, provenance, model/champion changes and persistence across a controlled restart. No simulated profitability claim is a real return. Do not permit a learning update to alter execution authority, mode, risk limits or promote REAL.
+
+### Stop, restart and reboot
+
+- Stop via the documented graceful stop endpoint/helper; wait for every producer/worker to exit.
+- PASS only when shutdown reports OFF, zero active workers, elapsed time within configured budget, and no new writes after stop.
+- Restart manually once; confirm PAPER mode and vault continuity. A persistent financial safety latch must remain latched; operational no-data HOLD must not become a financial latch.
+- Reboot test: ensure no VST process starts automatically after Windows login. Verify no VST scheduled task/service/startup entry. The operator may manually start after reboot and re-check PAPER status.
+- Do not install/enable `install_windows_autostart.ps1` during this checkpoint.
+
+### Learning Vault backup/restore drill
+
+Before restore, stop all VST writers and verify zero active workers. Preserve the current vault as a separate rollback copy. Verify backup manifest SHA-256 and SQLite integrity/schema. Restore to a staging path first, verify integrity and expected record/event counts, then perform a controlled restore only if the destination is empty or explicitly backed up. Re-hash restored files and compare with the manifest. Restart PAPER and verify continuity. Never overwrite a non-empty vault silently; never restore while workers are active.
+
+### PASS / FAIL
+
+PASS requires all of the following:
+1. Exact installer SHA-256 matches the CI output for the exact main SHA and fully successful Windows workflow.
+2. Pre-install inventory and verified backup manifest exist before install.
+3. Installer leaves no VST process/task/service/startup entry and preserves config/vault.
+4. PAPER configuration is proven before start; no exchange credentials or real orders.
+5. Health/status confirm PAPER; data quality is explicit and HOLD is fail-closed.
+6. 30-minute session completes within memory/CPU/disk budgets without worker leaks.
+7. Actual cadence, stale-data behavior and learning evidence are captured.
+8. Graceful stop, manual restart, reboot-without-autostart and Learning Vault backup/restore drill pass.
+9. Rollback procedure is tested or fully executable without deleting the user's vault.
+
+Any failed, missing, ambiguous or unmeasured gate is FAIL / NO-GO. Do not merge this PR and do not install on the target PC until the release artefact gate is complete and the user explicitly approves the physical installation.
+
+## Rollback
+
+1. Stop VST gracefully and verify no VST workers remain. If shutdown cannot be confirmed, do not remove binaries or touch the vault.
+2. Uninstall only the application binaries using the matching uninstaller. Do not delete `%LOCALAPPDATA%\\VazaoSovereignTraderData\\vault`, user data or backups.
+3. Restore the pre-install config and data from the verified backup only after checking its manifest and hashes. Keep the original backup immutable.
+4. Reinstall the previous known-good package only if its own provenance/hash is verified; otherwise leave VST stopped.
+5. Re-run read-only inventory and confirm no VST startup task/service/process remains and vault SHA-256 matches the chosen recovery point.
+
+## Automation gaps to close in this PR
+
+The current repository has a read-only installed diagnostic helper, a manual-first installer, a graceful market-data stop helper, and a verified SQLite backup/verification library. It does not yet provide one tested Windows PowerShell 5.1 acceptance orchestrator that performs the preflight inventory, verified pre-install backup, installer hash gate, PAPER config validation, controlled launch/session, stop/restart/reboot checks and rollback without silently changing authority. Add this orchestrator and focused tests in this PR only if every step is fail-closed and no unattended startup is introduced.
+
+## Final checkpoint status
+
+- Baseline SHA: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`.
+- Full Windows installer CI: PENDING at authoring time.
+- Exact installer artifact ID/SHA-256: PENDING.
+- Physical Windows 10 acceptance: NOT RUN.
+- Merge: NOT AUTHORIZED; this PR must remain Draft until explicit approval.
