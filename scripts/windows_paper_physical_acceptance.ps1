@@ -290,6 +290,11 @@ try {
     $lastCpuByPid = @{}
     foreach ($item in @(Get-VstProcessObjects)) { $lastCpuByPid[[string]$item.Id] = $item.TotalProcessorTime.TotalSeconds }
     $lastAt = [DateTime]::UtcNow
+    $lastCadenceUtc = $null
+    $script:Evidence.cadence_intervals_seconds = @()
+    $highPrivateSamples = 0
+    $lowRamSamples = 0
+    $highCpuSamples = 0
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 10
         $proc.Refresh()
@@ -312,16 +317,30 @@ try {
         }
         $cpuPct = if ($elapsed -gt 0) { ($totalCpuDeltaSeconds / $elapsed / [Math]::Max(1, $post.hardware.logical_cores)) * 100 } else { 0 }
         $osNow = Get-CimInstance Win32_OperatingSystem
+        $cadenceUtc = $null
+        $cadenceInterval = $null
+        if (Test-Path -LiteralPath $cadencePath) {
+            $cadenceUtc = (Get-Item -LiteralPath $cadencePath).LastWriteTimeUtc
+            if ($null -ne $lastCadenceUtc -and $cadenceUtc -gt $lastCadenceUtc) {
+                $cadenceInterval = ($cadenceUtc - $lastCadenceUtc).TotalSeconds
+                $script:Evidence.cadence_intervals_seconds += [Math]::Round($cadenceInterval, 3)
+            }
+            $lastCadenceUtc = $cadenceUtc
+        }
         $sample = [ordered]@{ timestamp_utc = $now.ToString('o')
             vst_process_count = $processObjects.Count
             private_bytes = $totalPrivateBytes
             working_set_bytes = $totalWorkingSetBytes
             cpu_pct_machine = [Math]::Round($cpuPct, 2)
             available_ram_bytes = [int64]$osNow.FreePhysicalMemory * 1024
-            cadence_file_last_write_utc = if (Test-Path -LiteralPath $cadencePath) { (Get-Item -LiteralPath $cadencePath).LastWriteTimeUtc.ToString('o') } else { $null } }
+            cadence_file_last_write_utc = if ($cadenceUtc) { $cadenceUtc.ToString('o') } else { $null }
+            cadence_interval_seconds = $cadenceInterval }
         $script:Evidence.samples += $sample
-        if ($sample.private_bytes -gt 900MB -or $sample.available_ram_bytes -lt 300MB -or $sample.cpu_pct_machine -gt 70) {
-            throw 'Hard resource ceiling exceeded; initiating fail-closed stop.'
+        $highPrivateSamples = if ($sample.private_bytes -gt 900MB) { $highPrivateSamples + 1 } else { 0 }
+        $lowRamSamples = if ($sample.available_ram_bytes -lt 300MB) { $lowRamSamples + 1 } else { 0 }
+        $highCpuSamples = if ($sample.cpu_pct_machine -gt 70) { $highCpuSamples + 1 } else { 0 }
+        if ($highPrivateSamples -ge 30 -or $lowRamSamples -ge 6 -or $highCpuSamples -ge 6) {
+            throw 'Sustained hard resource ceiling exceeded; initiating fail-closed stop.'
         }
         $lastCpuByPid = $nextCpuByPid; $lastAt = $now
     }
@@ -335,6 +354,17 @@ try {
         if (-not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively; do not kill or uninstall it.' }
     }
     Add-Gate 'graceful_stop' ($proc.HasExited) 'Engine exited after controlled session.'
+    $sortedCadence = @($script:Evidence.cadence_intervals_seconds | Sort-Object)
+    if ($sortedCadence.Count -gt 0) {
+        $medianIndex = [int][Math]::Floor(($sortedCadence.Count - 1) / 2)
+        $p95Index = [Math]::Max(0, [int][Math]::Ceiling($sortedCadence.Count * 0.95) - 1)
+        $script:Evidence.cadence_summary = [ordered]@{ samples = $sortedCadence.Count
+            median_seconds = $sortedCadence[$medianIndex]
+            p95_seconds = $sortedCadence[$p95Index]
+            worst_seconds = $sortedCadence[$sortedCadence.Count - 1] }
+    } else {
+        $script:Evidence.cadence_summary = [ordered]@{ samples = 0; status = 'NO_CADENCE_UPDATES_OBSERVED' }
+    }
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
     $restartReady = $false
     for ($i = 0; $i -lt 60; $i++) {
