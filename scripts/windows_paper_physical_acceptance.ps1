@@ -38,7 +38,15 @@ function Add-Gate([string]$Name, [bool]$Passed, [string]$Detail) {
     if (-not $Passed) { throw "FAIL-CLOSED gate '$Name': $Detail" }
 }
 function Get-Sha256([string]$Path) {
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+    $stream = [System.IO.File]::OpenRead($Path)
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([BitConverter]::ToString($algorithm.ComputeHash($stream))).Replace('-', '').ToUpperInvariant()
+    }
+    finally {
+        $algorithm.Dispose()
+        $stream.Dispose()
+    }
 }
 function Get-VstProcessObjects {
     $names = @('VazaoSovereignTrader', 'VazaoSovereignTrader-MarketData',
