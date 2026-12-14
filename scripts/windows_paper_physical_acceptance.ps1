@@ -107,7 +107,7 @@ function Get-StartupInventory {
     )) {
         if (Test-Path -LiteralPath $startupDir -PathType Container) {
             $shortcutShell = $null
-            foreach ($file in @(Get-ChildItem -LiteralPath $startupDir -File -Force -ErrorAction Stop)) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $startupDir -File -Recurse -Force -ErrorAction Stop)) {
                 $referenceText = [string]$file.Name
                 if ($file.Extension -ieq '.lnk') {
                     if ($null -eq $shortcutShell) { $shortcutShell = New-Object -ComObject WScript.Shell }
@@ -125,8 +125,11 @@ function Get-StartupInventory {
     $runKeys = @()
     foreach ($key in @(
         'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
         'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
-        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce'
     )) {
         if (Test-Path $key) {
             $props = Get-ItemProperty -LiteralPath $key

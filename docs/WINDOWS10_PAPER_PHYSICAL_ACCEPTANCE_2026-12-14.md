@@ -194,3 +194,6 @@ The acceptance script starts the packaged `VazaoSovereignTrader-MarketDataServic
 After each engine stop, the script requests cooperative supervisor shutdown through the installed stop helper and waits for both `status=STOPPED` and supervisor process exit. The restart cycle starts the engine through authenticated `POST /start`, starts the supervisor again manually, validates its workers, and stops it again. The API host remains available for local control while the engine and supervisor workers are OFF.
 
 No Windows service, scheduled task, Startup entry, unattended restart or force-kill is used.
+
+
+The supervisor's `market_data_service_health.json` timestamp must be newer than the corresponding manual process start. Stale health files from a previous run cannot satisfy the new RUNNING or STOPPED gates.

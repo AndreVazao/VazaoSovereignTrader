@@ -536,3 +536,7 @@ The orchestrator requires the installed `scripts\ensure_windows_token.ps1` helpe
 
 ### Public Market Data supervisor lifecycle
 The acceptance script must manually start `VazaoSovereignTrader-MarketDataService.exe` after the PAPER engine starts, verify the supervisor health payload (`RUNNING`, all workers running/fresh, public-only flags), monitor it throughout the session, and use the packaged cooperative stop helper. The same supervisor is manually started again after the engine restart and stopped again before the final result. The API host remains alive; the supervisor and its child workers must be stopped. No Windows service, scheduled task or autostart is created.
+
+
+### Supervisor health freshness
+The supervisor health JSON is timestamped. Each manual supervisor start records a new UTC epoch and rejects any health snapshot older than that start, preventing a stale `STOPPED` or `RUNNING` file from satisfying startup/shutdown gates.
