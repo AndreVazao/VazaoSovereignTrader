@@ -67,6 +67,7 @@ class MarketRadar:
         max_persist_bytes: int = 64 * 1024 * 1024,
         max_temporal_gap_ms: int = 300_000,
         max_source_progress_skew_ms: int = 60_000,
+        observation_only_recovery_samples: int = 3,
         stop_event=None,
     ):
         self.exchanges = list(dict.fromkeys(exchanges))
@@ -97,6 +98,9 @@ class MarketRadar:
         self.max_source_progress_skew_ms = max(0, min(300_000, int(max_source_progress_skew_ms)))
         self.stale_observations = 0
         self.source_progress_ahead_observations = 0
+        self.observation_only_recovery_samples = max(2, min(10, int(observation_only_recovery_samples)))
+        self.observation_only_progress: dict[tuple[str, str], tuple[VenueSnapshot, int]] = {}
+        self.observation_only_rebaselines = 0
         self.stop_event = stop_event
         self._build_clients()
 
@@ -167,11 +171,14 @@ class MarketRadar:
             "per_venue_metrics": {}, "metadata_loaded_venues": set(),
             "metadata_loads": 0, "metadata_errors": 0,
             "stale_observations": 0, "source_progress_ahead_observations": 0,
+            "observation_only_progress": {}, "observation_only_rebaselines": 0,
+            "observation_only_recovery_samples": 3,
         }
         for name, value in defaults.items():
             if not hasattr(self, name):
                 setattr(self, name, value.copy() if isinstance(value, dict) else value)
         snapshots: list[VenueSnapshot] = []
+        rebaseline_keys: set[tuple[str, str]] = set()
         cancellation = stop_event if stop_event is not None else getattr(self, "stop_event", None)
         for exchange_name, client in self.clients.items():
             if cancellation is not None and cancellation.is_set():
@@ -253,6 +260,10 @@ class MarketRadar:
                     try:
                         if isinstance(exchange_ts, bool):
                             raise ValueError("ticker_timestamp_must_not_be_boolean")
+                        if isinstance(exchange_ts, str):
+                            raise ValueError("ticker_timestamp_must_not_be_numeric_string")
+                        if exchange_ts is not None and not isinstance(exchange_ts, (int, float)):
+                            raise ValueError("ticker_timestamp_must_be_numeric")
                         timestamp_value = float(exchange_ts) if exchange_ts is not None else None
                         if timestamp_value is not None and (
                             not math.isfinite(timestamp_value) or not timestamp_value.is_integer()
@@ -305,6 +316,35 @@ class MarketRadar:
                         elif progress_skew_ms > max_progress_skew_ms:
                             observation_status = "source_timestamp_progress_ahead_observation_only"
                             self.source_progress_ahead_observations = getattr(self, "source_progress_ahead_observations", 0) + 1
+
+                    # Rebaseline only after three consecutive observation-only samples
+                    # whose internal source-time progression agrees with local elapsed time.
+                    key = (exchange_name, symbol)
+                    recovery = getattr(self, "observation_only_progress", {})
+                    if observation_status != "usable_for_descriptive_analysis_only":
+                        prior_recovery = recovery.get(key)
+                        consecutive = 1
+                        if prior_recovery is not None:
+                            recovery_snapshot, prior_count = prior_recovery
+                            consistent = False
+                            if (exchange_ts_ms is not None and recovery_snapshot.exchange_ts_ms is not None
+                                    and recovery_snapshot.local_monotonic_ns is not None):
+                                source_delta = exchange_ts_ms - recovery_snapshot.exchange_ts_ms
+                                elapsed_delta = (request_end_ns - recovery_snapshot.local_monotonic_ns) / 1_000_000
+                                consistent = source_delta > 0 and elapsed_delta > 0 and abs(source_delta - elapsed_delta) <= max_progress_skew_ms
+                            consecutive = prior_count + 1 if consistent else 1
+                        recovery[key] = (VenueSnapshot(
+                            exchange=exchange_name, symbol=symbol, price=price, bid=bid, ask=ask,
+                            volume=volume, exchange_ts_ms=exchange_ts_ms, local_ts_ms=local_ts_ms,
+                            latency_ms=None, request_duration_ms=round(request_duration_ms, 3),
+                            timing_quality="source_timestamp_present_polling_order_unconfirmed",
+                            observation_status=observation_status, local_monotonic_ns=request_end_ns,
+                        ), consecutive)
+                        if consecutive >= getattr(self, "observation_only_recovery_samples", 3):
+                            rebaseline_keys.add(key)
+                            recovery.pop(key, None)
+                    else:
+                        recovery.pop(key, None)
                     timing_quality = (
                         "source_timestamp_present_polling_order_unconfirmed"
                         if exchange_ts_ms is not None
@@ -345,8 +385,11 @@ class MarketRadar:
             self.persistence_errors += 1
             raise
         for snap in snapshots:
-            if snap.observation_status == "usable_for_descriptive_analysis_only":
-                self.previous[(snap.exchange, snap.symbol)] = snap
+            key = (snap.exchange, snap.symbol)
+            if snap.observation_status == "usable_for_descriptive_analysis_only" or key in rebaseline_keys:
+                self.previous[key] = snap
+                if key in rebaseline_keys:
+                    self.observation_only_rebaselines = getattr(self, "observation_only_rebaselines", 0) + 1
         return snapshots, leads
 
     def _previous_is_fresh(self, current: VenueSnapshot, previous: VenueSnapshot) -> bool:
@@ -470,6 +513,8 @@ class MarketRadar:
             "source_progress_ahead_observations": getattr(self, "source_progress_ahead_observations", 0),
             "max_temporal_gap_ms": getattr(self, "max_temporal_gap_ms", 300_000),
             "max_source_progress_skew_ms": getattr(self, "max_source_progress_skew_ms", 60_000),
+            "observation_only_recovery_samples": getattr(self, "observation_only_recovery_samples", 3),
+            "observation_only_rebaselines": getattr(self, "observation_only_rebaselines", 0),
             "persistence_batches": self.persistence_batches,
             "persistence_errors": self.persistence_errors,
             "last_observation_ms": self.last_observation_ms,
