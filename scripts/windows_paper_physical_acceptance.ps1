@@ -37,6 +37,17 @@ function Add-Gate([string]$Name, [bool]$Passed, [string]$Detail) {
 function Get-Sha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
 }
+function Get-VstProcessObjects {
+    $names = @('VazaoSovereignTrader', 'VazaoSovereignTrader-MarketData',
+        'VazaoSovereignTrader-MarketDataService', 'VazaoSovereignTrader-Radar',
+        'VazaoSovereignTrader-TopOfBook', 'VazaoSovereignTrader-L2',
+        'VazaoSovereignTrader-L2Research')
+    $items = @()
+    foreach ($name in $names) {
+        $items += @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+    }
+    return ,$items
+}
 function Get-VstProcesses {
     $names = @('VazaoSovereignTrader', 'VazaoSovereignTrader-MarketData',
         'VazaoSovereignTrader-MarketDataService', 'VazaoSovereignTrader-Radar',
@@ -276,20 +287,35 @@ try {
     Add-Gate 'paper_health' $ready 'Loopback health endpoint returned HTTP 200 while explicit PAPER config was verified.'
     $deadline = (Get-Date).AddMinutes($SessionMinutes)
     $cadencePath = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\radar\market_data_health.json'
-    $lastCpu = $proc.TotalProcessorTime
+    $lastCpuByPid = @{}
+    foreach ($item in @(Get-VstProcessObjects)) { $lastCpuByPid[[string]$item.Id] = $item.TotalProcessorTime.TotalSeconds }
     $lastAt = [DateTime]::UtcNow
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 10
         $proc.Refresh()
         if ($proc.HasExited) { throw "Engine exited during PAPER session: $($proc.ExitCode)" }
         $now = [DateTime]::UtcNow
-        $cpuNow = $proc.TotalProcessorTime
         $elapsed = ($now - $lastAt).TotalSeconds
-        $cpuPct = if ($elapsed -gt 0) { (($cpuNow - $lastCpu).TotalSeconds / $elapsed / [Math]::Max(1, $post.hardware.logical_cores)) * 100 } else { 0 }
+        $totalPrivateBytes = [int64]0
+        $totalWorkingSetBytes = [int64]0
+        $totalCpuDeltaSeconds = [double]0
+        $nextCpuByPid = @{}
+        $processObjects = @(Get-VstProcessObjects)
+        foreach ($item in $processObjects) {
+            $item.Refresh()
+            $pidKey = [string]$item.Id
+            $totalPrivateBytes += [int64]$item.PrivateMemorySize64
+            $totalWorkingSetBytes += [int64]$item.WorkingSet64
+            $cpuSeconds = [double]$item.TotalProcessorTime.TotalSeconds
+            if ($lastCpuByPid.ContainsKey($pidKey)) { $totalCpuDeltaSeconds += [Math]::Max(0, $cpuSeconds - [double]$lastCpuByPid[$pidKey]) }
+            $nextCpuByPid[$pidKey] = $cpuSeconds
+        }
+        $cpuPct = if ($elapsed -gt 0) { ($totalCpuDeltaSeconds / $elapsed / [Math]::Max(1, $post.hardware.logical_cores)) * 100 } else { 0 }
         $osNow = Get-CimInstance Win32_OperatingSystem
         $sample = [ordered]@{ timestamp_utc = $now.ToString('o')
-            private_bytes = [int64]$proc.PrivateMemorySize64
-            working_set_bytes = [int64]$proc.WorkingSet64
+            vst_process_count = $processObjects.Count
+            private_bytes = $totalPrivateBytes
+            working_set_bytes = $totalWorkingSetBytes
             cpu_pct_machine = [Math]::Round($cpuPct, 2)
             available_ram_bytes = [int64]$osNow.FreePhysicalMemory * 1024
             cadence_file_last_write_utc = if (Test-Path -LiteralPath $cadencePath) { (Get-Item -LiteralPath $cadencePath).LastWriteTimeUtc.ToString('o') } else { $null } }
@@ -297,7 +323,7 @@ try {
         if ($sample.private_bytes -gt 900MB -or $sample.available_ram_bytes -lt 300MB -or $sample.cpu_pct_machine -gt 70) {
             throw 'Hard resource ceiling exceeded; initiating fail-closed stop.'
         }
-        $lastCpu = $cpuNow; $lastAt = $now
+        $lastCpuByPid = $nextCpuByPid; $lastAt = $now
     }
     $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
     if (Test-Path -LiteralPath $stopScript) {
