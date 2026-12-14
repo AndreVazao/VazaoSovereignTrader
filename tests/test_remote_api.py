@@ -318,6 +318,34 @@ def test_market_data_health_endpoint_reads_fresh_heartbeat(tmp_path, monkeypatch
     assert payload["radar"]["events_total"] == 12
 
 
+def test_market_data_health_prefers_live_engine_collector_without_heartbeat_file(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("VST_TEST_TOKEN", "secret-token")
+    engine = FakeEngine()
+    engine.config = {"real_mode_guard": {"enabled": True}, "radar": {"data_dir": str(tmp_path / "missing-radar")}}
+    engine.paper_collector = SimpleNamespace(snapshot=lambda: {
+        "running": True,
+        "cycles": 4,
+        "errors": 1,
+        "effective_interval_seconds": 15,
+        "progress": {"stage": "ohlcv_public_request", "symbol": "BTC/USDT", "worker_alive": True},
+        "shutdown": {"requested": False, "worker_alive": True},
+        "market_data_collection": {"successful_observations": 12, "order_authority": False},
+    })
+    client = create_app(engine, token_env="VST_TEST_TOKEN").test_client()
+    response = client.get("/market-data-health", headers={"X-Token": "secret-token"})
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["ok"] is True
+    assert payload["status"] == "RUNNING"
+    assert payload["source"] == "engine.paper_collector"
+    assert payload["cycles"] == 4
+    assert payload["progress"]["symbol"] == "BTC/USDT"
+    assert payload["private_account_access"] is False
+    assert payload["order_authority"] is False
+
+
 def test_market_data_health_endpoint_requires_token(monkeypatch):
     monkeypatch.setenv("VST_TEST_TOKEN", "secret-token")
     client = create_app(FakeEngine(), token_env="VST_TEST_TOKEN").test_client()
