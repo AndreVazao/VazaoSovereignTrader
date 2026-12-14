@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import ssl
 import threading
 from pathlib import Path
@@ -10,6 +11,11 @@ from urllib.parse import quote, urlsplit
 import ccxt
 
 from .base import ExchangeClient
+
+
+def redact_transport_secrets(value: object) -> str:
+    """Remove proxy URL userinfo from any diagnostic text."""
+    return re.sub(r"(?i)(https?://)[^\\s/@]+@", r"\\1[redacted]@", str(value))
 
 
 def configure_ccxt_transport(client):
@@ -121,7 +127,10 @@ class CcxtExchangeClient(ExchangeClient):
             if not self._public_markets_loaded:
                 if stop_event is not None and stop_event.is_set():
                     return False
-                self.client.load_markets()
+                try:
+                    self.client.load_markets()
+                except Exception as exc:
+                    raise RuntimeError(redact_transport_secrets(f"{type(exc).__name__}: {exc}")) from None
                 self._public_markets_loaded = True
         return stop_event is None or not stop_event.is_set()
 
@@ -136,13 +145,22 @@ class CcxtExchangeClient(ExchangeClient):
         return float(free.get(quote, 0.0))
 
     def fetch_ohlcv(self, symbol: str, timeframe: str, limit: int) -> List[List[float]]:
-        return self.client.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit)
+        try:
+            return self.client.fetch_ohlcv(symbol, timeframe=timeframe, limit=limit)
+        except Exception as exc:
+            raise RuntimeError(redact_transport_secrets(f"{type(exc).__name__}: {exc}")) from None
 
     def fetch_ticker(self, symbol: str) -> Dict[str, Any]:
-        return self.client.fetch_ticker(symbol)
+        try:
+            return self.client.fetch_ticker(symbol)
+        except Exception as exc:
+            raise RuntimeError(redact_transport_secrets(f"{type(exc).__name__}: {exc}")) from None
 
     def fetch_spread_pct(self, symbol: str) -> float:
-        book = self.client.fetch_order_book(symbol, limit=5)
+        try:
+            book = self.client.fetch_order_book(symbol, limit=5)
+        except Exception as exc:
+            raise RuntimeError(redact_transport_secrets(f"{type(exc).__name__}: {exc}")) from None
         bids = book.get("bids", [])
         asks = book.get("asks", [])
         if not bids or not asks:
