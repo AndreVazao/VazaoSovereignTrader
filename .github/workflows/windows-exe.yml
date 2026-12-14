@@ -120,6 +120,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-pc.txt
           pip install pyinstaller pytest
+      - name: Execute Windows PowerShell 5.1 PAPER acceptance fixtures
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_windows_paper_acceptance_fixtures.py tests/test_windows_paper_physical_acceptance_orchestrator.py tests/test_windows10_paper_acceptance_checkpoint.py -q
       - name: Validate native DPAPI CurrentUser credential vault
         shell: pwsh
         run: |
