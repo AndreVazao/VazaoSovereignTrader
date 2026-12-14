@@ -3,13 +3,14 @@ from __future__ import annotations
 import pytest
 
 import PC_ENGINE.exchanges.ccxt_client as ccxt_module
-from PC_ENGINE.exchanges.ccxt_client import CcxtExchangeClient
+from PC_ENGINE.exchanges.ccxt_client import CcxtExchangeClient, configure_ccxt_transport
 
 
 class FakeSession:
     def __init__(self):
         self.trust_env = True
         self.proxies = {}
+        self.verify = True
 
 
 class FakeCcxtExchange:
@@ -63,3 +64,50 @@ def test_market_radar_clients_use_the_same_explicit_proxy(monkeypatch, tmp_path)
         "https": "https://127.0.0.1:8443",
     }
     radar.close()
+
+
+
+def test_explicit_proxy_authentication_uses_separate_secret_environment(monkeypatch):
+    client = FakeCcxtExchange({})
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8080")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_USERNAME", "paper user")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "p@ss/word")
+    configure_ccxt_transport(client)
+
+    assert client.session.trust_env is False
+    assert client.session.proxies["https"] == "http://paper%20user:p%40ss%2Fword@127.0.0.1:8080"
+    assert "p@ss/word" not in repr(client.session.proxies)
+
+
+def test_explicit_proxy_auth_requires_both_credentials(monkeypatch):
+    client = FakeCcxtExchange({})
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "http://127.0.0.1:8080")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY_USERNAME", "paper-user")
+    monkeypatch.delenv("VST_CCXT_HTTPS_PROXY_PASSWORD", raising=False)
+
+    with pytest.raises(ValueError, match="requires both"):
+        configure_ccxt_transport(client)
+
+
+def test_custom_ca_bundle_keeps_tls_verification_enabled(monkeypatch, tmp_path):
+    client = FakeCcxtExchange({})
+    ca_bundle = tmp_path / "private-proxy-ca.pem"
+    ca_bundle.write_text("test-ca-certificate", encoding="ascii")
+    monkeypatch.setenv("VST_CCXT_HTTPS_PROXY", "https://127.0.0.1:8443")
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(ca_bundle))
+
+    configure_ccxt_transport(client)
+
+    assert client.session.trust_env is False
+    assert client.session.verify == str(ca_bundle.resolve())
+    assert client.session.verify is not False
+
+
+def test_invalid_custom_ca_bundle_fails_with_sanitized_diagnostic(monkeypatch, tmp_path):
+    client = FakeCcxtExchange({})
+    monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(tmp_path / "missing-ca.pem"))
+
+    with pytest.raises(ValueError, match="not a readable CA bundle file") as error:
+        configure_ccxt_transport(client)
+
+    assert str(tmp_path) not in str(error.value)
