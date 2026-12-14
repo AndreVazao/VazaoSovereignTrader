@@ -146,3 +146,11 @@ def test_windows_paper_acceptance_pins_the_verified_baseline_and_installer_hash(
     assert "17a5bc94017bf7969d2a8dbc34fab7964207d4c8" in script
     assert "pinned_baseline_provenance" in script
     assert "pinned_installer_provenance" in script
+
+
+def test_windows_paper_acceptance_verifies_existing_persistent_data_and_config_survive_install():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Assert-ExistingDataPreserved" in script
+    assert "existing_user_data_preserved" in script
+    assert "Installer removed existing user data/config file" in script
+    assert "Installer modified existing user data/config file" in script
