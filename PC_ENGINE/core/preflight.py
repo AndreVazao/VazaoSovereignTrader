@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, List, Mapping, Sequence
 
 from PC_ENGINE.core.exchange_rules import ExchangeRulesEngine
+from PC_ENGINE.exchanges.ccxt_client import redact_transport_secrets
 
 
 @dataclass
@@ -195,7 +196,7 @@ class PreflightChecker:
             try:
                 exchange.fetch_balance()
             except Exception as exc:
-                message = f"balance check failed: {type(exc).__name__}: {exc}"
+                message = f"balance check failed: {type(exc).__name__}: {redact_transport_secrets(exc)}"
                 if mode == "REAL":
                     venue_errors.append(message)
                 else:
@@ -211,7 +212,7 @@ class PreflightChecker:
                     self.rules.load_symbol_rules(exchange, symbol)
                     checked_symbols += 1
                 except Exception as exc:
-                    venue_errors.append(f"{symbol}: market/rules check failed: {type(exc).__name__}: {exc}")
+                    venue_errors.append(f"{symbol}: market/rules check failed: {type(exc).__name__}: {redact_transport_secrets(exc)}")
 
             usable = bool(symbols) and checked_symbols == len(symbols) and not venue_errors
             venue_health[name] = {
