@@ -339,3 +339,31 @@ def test_windows_paper_acceptance_cleanup_never_stops_preexisting_processes():
     assert "if ($hostLaunchedByThisRun -and $apiBaseUri" in script
     assert "if ($marketDataSupervisorLaunchedByThisRun)" in script
     assert "Shutdown is unconfirmed. Verify engine and supervisor are OFF" in script
+
+
+def test_windows_paper_acceptance_keeps_api_host_and_uses_same_host_restart():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Assert-PortAvailable $apiPort" in script
+    assert script.count("Assert-PortAvailable $apiPort") == 1
+    assert "CloseMainWindow" not in script
+    assert "Invoke-AuthenticatedEngineStart $apiBaseUri $apiToken" in script
+    assert "api_host_retained_after_stop" in script
+    assert "api_host_retained_after_restart_stop" in script
+
+
+def test_windows_paper_acceptance_locks_staged_installer_and_cleans_partial_supervisor_start():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "verified-installer" in script
+    assert "FileShare]::Read" in script
+    assert "MarketDataServiceProcess = $serviceProc" in script
+    assert "MarketDataSupervisorLaunchedByThisRun = $true" in script
+    assert "Wait-MarketDataServiceStopped $script:MarketDataServiceProcess" in script
+
+
+def test_windows_paper_acceptance_startup_scan_checks_generic_task_action_arguments():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$_.Actions" in script
+    assert "$_.Arguments" in script
+    assert "$actionText -match 'VazaoSovereignTrader|VST'" in script
+    assert "CurrentVersion\\RunOnce" in script
+    assert "-File -Recurse -Force" in script
