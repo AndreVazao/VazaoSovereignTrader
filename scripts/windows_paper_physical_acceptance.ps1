@@ -310,7 +310,13 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
     }
     if ($manifest.Count -ne @($Inventory.file_hashes).Count) { throw 'Backup file count does not match source inventory.' }
     $manifestPath = Write-BackupManifest $Destination @($manifest)
-    $verify = @(Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
+    $manifestJson = Get-Content -LiteralPath $manifestPath -Raw
+    if ($manifest.Count -eq 0) {
+        if ($manifestJson.Trim() -ne '[]') { throw 'Empty backup manifest must be the JSON array [].' }
+        $verify = @()
+    } else {
+        $verify = @(ConvertFrom-Json -InputObject $manifestJson -ErrorAction Stop)
+    }
     if ($verify.Count -ne $manifest.Count) { throw 'Backup manifest entry count is invalid.' }
     foreach ($entry in $verify) {
         $file = Join-Path $Destination $entry.relative_path
