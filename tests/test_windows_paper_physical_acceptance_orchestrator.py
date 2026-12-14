@@ -191,6 +191,21 @@ def test_windows_paper_acceptance_recursively_rejects_nested_credentials_but_all
     assert "Assert-NoCredentialValues $cfg" in script
 
 
+def test_windows_paper_acceptance_rejects_raw_private_and_key_fields():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "private.?key" in script
+    assert "|private|" in script
+    assert "key($|[_-])" in script
+    assert "|credential)" in script
+
+
+def test_windows_paper_acceptance_assesses_cadence_before_first_stop():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assessment = script.index("$cadenceAssessment = Get-CadenceAssessment")
+    first_stop = script.index("$stopResult = Invoke-AuthenticatedEngineStop")
+    assert assessment < first_stop
+
+
 def test_windows_paper_acceptance_empty_backup_manifest_is_valid_json_array():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "function Write-BackupManifest" in script
