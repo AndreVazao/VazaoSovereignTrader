@@ -754,6 +754,8 @@ class SovereignEngine:
                 self.paper_collector.start()
             except Exception:
                 pass
+        self.state.operational["safe_mode_latched"] = True
+        self.state.operational["safe_mode_reason"] = str(reason)
         self.state.status = "SAFE_MODE"
         payload = {"reason": reason}
         if data:
@@ -765,6 +767,8 @@ class SovereignEngine:
         if getattr(self, "mode", "PAPER") == "REAL":
             self._enter_real_fail_safe(reason, data)
         else:
+            self.state.operational["safe_mode_latched"] = True
+            self.state.operational["safe_mode_reason"] = str(reason)
             self.state.status = "SAFE_MODE"
             self._refresh_health_isolation()
 
@@ -775,7 +779,7 @@ class SovereignEngine:
         if self.thread and self.thread.is_alive():
             self.pause(False)
             return
-        if self.state.status == "SAFE_MODE":
+        if self.state.status == "SAFE_MODE" or bool(self.state.operational.get("safe_mode_latched", False)):
             self.log("SAFE_MODE_START_BLOCKED", {"reason": "explicit_recovery_required"})
             # Preserve the most actionable blocker when recovery contains
             # unresolved financial side effects; never attempt recovery here.
@@ -854,7 +858,7 @@ class SovereignEngine:
         engine generates those facts itself immediately before the transition.
         REAL recovery additionally requires a fresh REAL authorization window.
         """
-        if self.state.status != "SAFE_MODE":
+        if self.state.status != "SAFE_MODE" and not bool(self.state.operational.get("safe_mode_latched", False)):
             return {"ok": False, "status": self.state.status, "reason": "not_in_safe_mode"}
 
         recovery_cfg = self.config.get("safe_mode_recovery", {})
@@ -985,6 +989,8 @@ class SovereignEngine:
 
         with self.lock:
             self.state.status = "OFF"
+            self.state.operational["safe_mode_latched"] = False
+            self.state.operational["safe_mode_reason"] = ""
             self.state.operational["safe_mode_recovered"] = True
             self.state.operational["safe_mode_recovery_evidence"] = evidence
         self._persist_recovery()
@@ -1074,7 +1080,7 @@ class SovereignEngine:
         return payload
 
     def pause(self, paused: bool = True) -> bool:
-        if not paused and self.state.status == "SAFE_MODE":
+        if not paused and (self.state.status == "SAFE_MODE" or bool(self.state.operational.get("safe_mode_latched", False))):
             self.log("SAFE_MODE_RESUME_BLOCKED", {"reason": "explicit_recovery_required"})
             return False
         with self.lock:
@@ -1184,10 +1190,9 @@ class SovereignEngine:
         elapsed = max(0.0, time.monotonic() - started_monotonic)
         budget_exhausted = bool(active and remaining_seconds() <= 0.0)
         with self.lock:
-            # Stopping workers is allowed from SAFE_MODE, but stopping must never
-            # clear the safety latch. Only recover_from_safe_mode() may exit it.
-            if self.state.status != "SAFE_MODE":
-                self.state.status = "STOPPING" if active else "OFF"
+            # Runtime lifecycle and the financial safety latch are separate.
+            # OFF means workers are stopped; a persisted latch still blocks restart.
+            self.state.status = "STOPPING" if active else "OFF"
             self.state.paper_collector = collector.snapshot() if collector else {"running": False}
             self.state.operational["shutdown"] = {
                 "state": "STOPPING" if active else "STOPPED",
@@ -1206,6 +1211,16 @@ class SovereignEngine:
             "elapsed_seconds": round(elapsed, 3),
             "budget_exhausted": budget_exhausted,
         })
+        return {
+            "status": self.state.status,
+            "shutdown_state": "STOPPING" if active else "STOPPED",
+            "elapsed_seconds": round(elapsed, 3),
+            "timeout_seconds": timeout,
+            "budget_exhausted": budget_exhausted,
+            "active_workers": list(active),
+            "safe_mode_latched": bool(self.state.operational.get("safe_mode_latched", False)),
+            "paper_market_data": dict(self.state.operational.get("paper_market_data", {})),
+        }
 
     def close(self) -> bool:
         """Terminal shutdown; keep durable stores open while any producer remains alive."""
@@ -1426,10 +1441,16 @@ class SovereignEngine:
 
         watchdog = getattr(self.state, "watchdog", {}) or {}
         if isinstance(watchdog, dict) and watchdog.get("ok") is False:
-            signals.append(HealthSignal(
-                "watchdog_check_failed", Severity.CRITICAL,
-                "Connectivity watchdog has a failed latest check",
-            ))
+            if str(getattr(self, "mode", "PAPER")).upper() == "REAL":
+                signals.append(HealthSignal(
+                    "watchdog_check_failed", Severity.CRITICAL,
+                    "Connectivity watchdog has a failed latest check",
+                ))
+            else:
+                signals.append(HealthSignal(
+                    "paper_public_data_unavailable", Severity.WARNING,
+                    "PAPER is holding because no public venue is currently healthy",
+                ))
 
         config = getattr(self, "config", {}) or {}
         learning_cfg = dict(config.get("learning_memory", {}))
@@ -1467,8 +1488,81 @@ class SovereignEngine:
 
     def _watchdog_gate(self, exchange: CcxtExchangeClient) -> bool:
         self.cycle_count += 1
-        interval = int(self.config.get("watchdog", {}).get("internet_check_interval_cycles", 3))
-        if self.config.get("watchdog", {}).get("enabled", True) and self.cycle_count % max(1, interval) == 0:
+        watchdog_cfg = dict(self.config.get("watchdog", {}))
+        if not bool(watchdog_cfg.get("enabled", True)):
+            return True
+        interval = max(1, int(watchdog_cfg.get("internet_check_interval_cycles", 3)))
+        due = self.cycle_count % interval == 0
+        if self.mode == "PAPER":
+            # PAPER connectivity is a public-data quality signal, never a financial
+            # safety latch. Probe every independent public venue on schedule and
+            # continue through a healthy venue when the configured primary is down.
+            if not due and getattr(self, "_paper_active_exchange", None) is not None:
+                return True
+            symbol = str((self.config.get("symbols") or [""])[0])
+            healthy = []
+            unavailable = []
+            for candidate in self._paper_exchange_candidates():
+                venue = str(getattr(candidate, "name", "unknown"))
+                status = self.watchdog.check_exchange(candidate, symbol)
+                (healthy if status.ok else unavailable).append(venue)
+            selected = next((
+                candidate for candidate in self._paper_exchange_candidates()
+                if str(getattr(candidate, "name", "")) in healthy
+                and candidate is getattr(self, "_paper_active_exchange", None)
+            ), None)
+            if selected is None and healthy:
+                selected = next(
+                    candidate for candidate in self._paper_exchange_candidates()
+                    if str(getattr(candidate, "name", "")) == healthy[0]
+                )
+            self._paper_active_exchange = selected
+            now = int(time.time())
+            if healthy:
+                degraded = bool(unavailable)
+                self.state.watchdog = {
+                    "ok": True,
+                    "reason": "paper_public_data_degraded" if degraded else "paper_public_data_healthy",
+                    "checked_ts": now,
+                    "active_venue": str(getattr(selected, "name", "")),
+                    "healthy_venues": healthy,
+                    "unavailable_venues": unavailable,
+                    "trading_impact": "PAPER_ONLY",
+                }
+                self.state.operational["paper_market_data"] = {
+                    "state": "DEGRADED" if degraded else "HEALTHY",
+                    "action": "CONTINUE_PAPER_HOLD",
+                    "active_venue": str(getattr(selected, "name", "")),
+                    "healthy_venues": healthy,
+                    "unavailable_venues": unavailable,
+                    "private_account_access": False,
+                    "order_authority": False,
+                    "checked_at": now,
+                }
+                if degraded:
+                    self.log("WATCHDOG_PAPER_DEGRADED_CONTINUE", dict(self.state.watchdog))
+                return True
+            self.state.watchdog = {
+                "ok": False,
+                "reason": "no_healthy_public_paper_venue",
+                "checked_ts": now,
+                "healthy_venues": [],
+                "unavailable_venues": unavailable,
+                "trading_impact": "HOLD",
+            }
+            self.state.operational["paper_market_data"] = {
+                "state": "UNAVAILABLE",
+                "action": "HOLD_NO_PUBLIC_DATA",
+                "healthy_venues": [],
+                "unavailable_venues": unavailable,
+                "private_account_access": False,
+                "order_authority": False,
+                "checked_at": now,
+            }
+            self.log("WATCHDOG_PAPER_DATA_HOLD", dict(self.state.watchdog))
+            return False
+
+        if due:
             status = self.watchdog.check_internet()
             self.state.watchdog = asdict(status)
             if not status.ok:
