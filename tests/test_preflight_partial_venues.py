@@ -88,7 +88,7 @@ def test_engine_paper_preflight_fails_closed_when_radar_has_no_usable_venue():
     from PC_ENGINE.core.engine import RuntimeState, SovereignEngine
 
     class Radar:
-        def snapshot(self):
+        def snapshot(self, stop_event=None):
             return ([], [])
         def collection_metrics(self):
             return {"venues": {"binance": {"errors": 5}}}
