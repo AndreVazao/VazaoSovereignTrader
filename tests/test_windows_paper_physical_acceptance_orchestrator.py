@@ -377,8 +377,14 @@ def test_windows_paper_acceptance_rejects_reparse_points_in_backup_roots():
 
 
 def test_windows_paper_acceptance_fixture_executes_typed_config_and_vault_checks():
-    fixture = (REPO_ROOT / "tests" / "windows_paper_acceptance_fixtures.ps1").read_text(encoding="utf-8")
+    fixture = (ROOT / "tests" / "windows_paper_acceptance_fixtures.ps1").read_text(encoding="utf-8")
     assert "'Assert-PaperConfig','Get-EffectiveVaultPath'" in fixture
     assert "String-valued PAPER authority flags were incorrectly accepted" in fixture
     assert "External VST_VAULT_PATH override was not rejected" in fixture
     assert "StopApiFixture.timeout -ne 75" in fixture
+
+
+def test_windows_paper_acceptance_preflight_ram_floor_matches_target_hardware():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "return ($AvailableRamBytes -ge 512MB)" in script
+    assert "At least 512 MiB available RAM required before installation" in script
