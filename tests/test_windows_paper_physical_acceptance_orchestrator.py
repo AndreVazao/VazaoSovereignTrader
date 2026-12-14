@@ -93,3 +93,14 @@ def test_windows_paper_acceptance_measures_aggregate_engine_and_worker_processes
     assert "vst_process_count" in script
     assert "totalPrivateBytes" in script
     assert "totalCpuDeltaSeconds" in script
+
+
+def test_windows_paper_acceptance_reports_cadence_statistics_and_sustained_resource_limits():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "cadence_summary" in script
+    assert "median_seconds" in script
+    assert "p95_seconds" in script
+    assert "worst_seconds" in script
+    assert "$highPrivateSamples -ge 30" in script
+    assert "$lowRamSamples -ge 6" in script
+    assert "$highCpuSamples -ge 6" in script
