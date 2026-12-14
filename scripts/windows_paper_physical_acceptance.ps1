@@ -213,6 +213,7 @@ function Start-MarketDataService([string]$InstallRoot, [string]$DataRoot) {
         throw 'Packaged public market-data supervisor executable is missing.'
     }
     $healthPath = Join-Path $DataRoot 'market_data_service_health.json'
+    $script:MarketDataServiceStartedAtMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $arguments = '--app-dir "{0}" --data-dir "{1}"' -f $InstallRoot, $DataRoot
     $serviceProc = Start-Process -FilePath $serviceExe -ArgumentList $arguments -WorkingDirectory $InstallRoot -PassThru
     $ready = $false
@@ -225,6 +226,9 @@ function Start-MarketDataService([string]$InstallRoot, [string]$DataRoot) {
                 $payload = Get-Content -LiteralPath $healthPath -Raw | ConvertFrom-Json -ErrorAction Stop
             }
         } catch { $payload = $null }
+        if ($null -ne $payload -and [int64]$payload.timestamp_ms -lt $script:MarketDataServiceStartedAtMs) {
+            $payload = $null
+        }
         if ($null -ne $payload -and -not [string]::IsNullOrWhiteSpace([string]$payload.shutdown_reason)) {
             throw ("Public market-data supervisor reported shutdown reason: " + [string]$payload.shutdown_reason)
         }
@@ -242,7 +246,8 @@ function Wait-MarketDataServiceStopped($ServiceProcess, [string]$HealthPath, [in
         if (Test-Path -LiteralPath $HealthPath -PathType Leaf) {
             try {
                 $payload = Get-Content -LiteralPath $HealthPath -Raw | ConvertFrom-Json -ErrorAction Stop
-                if ([string]$payload.service -ceq 'vst_public_market_data' -and
+                if ([int64]$payload.timestamp_ms -ge $script:MarketDataServiceStartedAtMs -and
+                    [string]$payload.service -ceq 'vst_public_market_data' -and
                     [string]$payload.status -ceq 'STOPPED' -and
                     [string]$payload.shutdown_reason -cne 'worker_shutdown_timeout') {
                     $healthStopped = $true
@@ -451,6 +456,7 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
 }
 $proc = $null
 $marketDataServiceProc = $null
+$script:MarketDataServiceStartedAtMs = [int64]0
 $apiBaseUri = $null
 $apiToken = $null
 $script:ValidatedEvidenceRoot = $null
