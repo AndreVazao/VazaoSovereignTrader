@@ -215,13 +215,20 @@ class PaperMarketCollector:
         )
         self.thread.start()
 
-    def stop(self) -> bool:
-        """Stop collection; retain live thread/radar references after a timeout."""
+    def stop(self, timeout_seconds: float | None = None) -> bool:
+        """Stop collection within the supplied remaining global budget.
+
+        A timeout never kills the worker or closes the Radar underneath it.
+        """
         self.stop_requested_at = self.stop_requested_at or time.time()
         self.stop_event.set()
         thread = self.thread
+        if timeout_seconds is None:
+            join_timeout = self.shutdown_timeout_seconds
+        else:
+            join_timeout = max(0.0, min(self.shutdown_timeout_seconds, float(timeout_seconds)))
         if thread is not None and thread.is_alive():
-            thread.join(timeout=self.shutdown_timeout_seconds)
+            thread.join(timeout=join_timeout)
         if thread is not None and thread.is_alive():
             return False
         if not self._radar_closed:
