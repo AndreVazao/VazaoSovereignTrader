@@ -617,6 +617,11 @@ def create_app(engine: SovereignEngine, token_env: str = "VST_LOCAL_TOKEN") -> F
             engine.refresh_shutdown_state()
         payload = engine.snapshot()
         payload["real_mode_guard"] = guard.snapshot()
+        # Keep the explicit PAPER market-data degradation/HOLD visible even
+        # after /stop, when the collector snapshot is no longer running.
+        operational = getattr(getattr(engine, "state", None), "operational", {})
+        paper_market_data = operational.get("paper_market_data", {}) if isinstance(operational, dict) else {}
+        payload["paper_market_data"] = dict(paper_market_data) if isinstance(paper_market_data, dict) else {}
         return jsonify(payload)
 
     @app.get("/observer/summary")
