@@ -71,3 +71,10 @@ def test_windows_paper_acceptance_backup_destination_cannot_be_inside_source_dat
     assert "Documents\\VST-PAPER-Acceptance" in script
     assert "Evidence/backup destination must be outside" in script
     assert "VazaoSovereignTraderData" in script
+
+
+def test_windows_paper_acceptance_backup_is_compared_to_preinstall_source_manifest():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Backup does not match the pre-mutation source inventory" in script
+    assert "sourceFile.sha256" in script
+    assert "sourceFile.size" in script
