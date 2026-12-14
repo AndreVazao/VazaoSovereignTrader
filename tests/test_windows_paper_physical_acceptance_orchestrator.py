@@ -85,3 +85,11 @@ def test_windows_paper_acceptance_config_handles_optional_sections_without_weake
     assert "function Get-OptionalProperty" in script
     assert "Get-OptionalProperty $cfg 'credentials'" in script
     assert "$cfg.autonomous_execution.allow_real -ne $false" in script
+
+
+def test_windows_paper_acceptance_measures_aggregate_engine_and_worker_processes():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Get-VstProcessObjects" in script
+    assert "vst_process_count" in script
+    assert "totalPrivateBytes" in script
+    assert "totalCpuDeltaSeconds" in script
