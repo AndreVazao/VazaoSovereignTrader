@@ -111,6 +111,32 @@ def test_close_keeps_learning_memory_open_until_all_workers_exit() -> None:
     assert engine.state.operational["learning_memory"]["state"] == "CLOSED"
 
 
+def test_stop_uses_one_global_timeout_budget_across_workers() -> None:
+    import time
+
+    engine = _engine(timeout=0.08)
+    release = threading.Event()
+    engine.thread = threading.Thread(target=lambda: release.wait(5), name="slow-engine", daemon=True)
+    engine.research_thread = threading.Thread(target=lambda: release.wait(5), name="slow-research", daemon=True)
+    engine.thread.start()
+    engine.research_thread.start()
+
+    started = time.monotonic()
+    engine.stop()
+    elapsed = time.monotonic() - started
+    assert elapsed < 0.25
+    assert engine.state.status == "STOPPING"
+    shutdown = engine.state.operational["shutdown"]
+    assert shutdown["timeout_seconds"] == 0.08
+    assert shutdown["budget_exhausted"] is True
+    assert shutdown["elapsed_seconds"] < 0.25
+    assert shutdown["active_workers"] == ["engine", "research"]
+
+    release.set()
+    engine.thread.join(timeout=1)
+    engine.research_thread.join(timeout=1)
+
+
 def test_stop_never_clears_safe_mode_latch() -> None:
     engine = _engine(timeout=0.05, status="SAFE_MODE")
 
