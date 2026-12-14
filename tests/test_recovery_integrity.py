@@ -20,7 +20,7 @@ def test_recovery_writes_integrity_and_monotonic_generation(tmp_path):
         pending_orders={"o1": {"status": "paper"}},
     )
     first = json.loads(path.read_text(encoding="utf-8"))
-    assert first["schema_version"] == 2
+    assert first["schema_version"] == 3
     assert first["generation"] == 1
     assert first["integrity_sha256"]
 
@@ -82,3 +82,39 @@ def test_recovery_clear_removes_primary_and_backup(tmp_path):
 
     assert not path.exists()
     assert not manager.backup_path.exists()
+
+
+
+def test_recovery_persists_financial_latch_independently_of_stopped_runtime(tmp_path):
+    path = tmp_path / "runtime_state.json"
+    manager = RecoveryManager(path)
+    manager.save_positions(
+        {},
+        runtime_status="OFF",
+        safe_mode_latched=True,
+        safe_mode_reason="financial_reconciliation_failed",
+    )
+
+    state = manager.load_state()
+
+    assert state["runtime_status"] == "OFF"
+    assert state["safe_mode_latched"] is True
+    assert state["safe_mode_reason"] == "financial_reconciliation_failed"
+
+
+def test_legacy_safe_mode_snapshot_remains_latched(tmp_path):
+    path = tmp_path / "runtime_state.json"
+    manager = RecoveryManager(path)
+    manager.save_positions({})
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload.pop("safe_mode_latched", None)
+    payload.pop("safe_mode_reason", None)
+    payload["runtime_status"] = "SAFE_MODE"
+    from PC_ENGINE.core.recovery import _digest
+    payload["integrity_sha256"] = _digest(payload)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    state = manager.load_state()
+
+    assert state["runtime_status"] == "SAFE_MODE"
+    assert state["safe_mode_latched"] is True
