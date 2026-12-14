@@ -104,3 +104,10 @@ def test_windows_paper_acceptance_reports_cadence_statistics_and_sustained_resou
     assert "$highPrivateSamples -ge 30" in script
     assert "$lowRamSamples -ge 6" in script
     assert "$highCpuSamples -ge 6" in script
+
+
+def test_windows_paper_acceptance_process_inventory_returns_flat_empty_or_nonempty_arrays():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "return ,$found" not in script
+    assert "return ,$items" not in script
+    assert "function Get-VstProcessObjects" in script
