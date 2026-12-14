@@ -125,7 +125,7 @@ def test_windows_paper_acceptance_requires_no_auto_launch_and_zero_workers_after
 
 def test_windows_paper_acceptance_fail_closed_handler_is_safe_before_engine_start():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
-    assert "$proc = $null\n$marketDataServiceProc = $null\n$script:MarketDataServiceStartedAtMs = [int64]0\n$apiBaseUri = $null\n$apiToken = $null\n$script:ValidatedEvidenceRoot = $null\ntry {" in script
+    assert "$proc = $null\n$marketDataServiceProc = $null\n$script:MarketDataServiceProcess = $null\n$script:MarketDataSupervisorLaunchedByThisRun = $false\n$hostLaunchedByThisRun = $false\n$marketDataSupervisorLaunchedByThisRun = $false\n$script:MarketDataServiceStartedAtMs = [int64]0\n$apiBaseUri = $null\n$apiToken = $null\n$script:ValidatedEvidenceRoot = $null\ntry {" in script
     assert "catch {" in script
     assert "finally {" in script
 
@@ -337,7 +337,7 @@ def test_windows_paper_acceptance_cleanup_never_stops_preexisting_processes():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "$hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun" in script
     assert "if ($hostLaunchedByThisRun -and $apiBaseUri" in script
-    assert "if ($marketDataSupervisorLaunchedByThisRun)" in script
+    assert "if ($marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun)" in script
     assert "Shutdown is unconfirmed. Verify engine and supervisor are OFF" in script
 
 
