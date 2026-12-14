@@ -132,3 +132,9 @@ def test_windows_paper_acceptance_checks_startup_folders_as_well_as_tasks_servic
     assert "startup_files" in script
     assert "Programs\\Startup" in script
     assert "startup_files).Count -eq 0" in script
+
+
+def test_windows_paper_acceptance_fails_when_no_cadence_update_is_observed():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "Add-Gate 'cadence_observed' ($sortedCadence.Count -gt 0)" in script
+    assert "NO_CADENCE_UPDATES_OBSERVED" in script
