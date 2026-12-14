@@ -984,8 +984,14 @@ class SovereignEngine:
             and getattr(self, "paper_collector", None) is not None
         ):
             try:
-                radar = self.paper_collector.radar
-                snapshots, _ = radar.snapshot()
+                collector = self.paper_collector
+                probe = getattr(collector, "preflight_public_venues", None)
+                if callable(probe):
+                    snapshots, metrics = probe()
+                else:
+                    radar = collector.radar
+                    snapshots, _ = radar.snapshot(stop_event=threading.Event())
+                    metrics = radar.collection_metrics() if callable(getattr(radar, "collection_metrics", None)) else {}
                 usable_statuses = {"usable_for_descriptive_analysis_only", "usable"}
                 healthy_venues = sorted({
                     str(snapshot.exchange)
@@ -994,7 +1000,6 @@ class SovereignEngine:
                 })
                 radar_cfg = dict(self.config.get("radar", {}))
                 required_venues = max(1, min(10, int(radar_cfg.get("min_healthy_venues", 1))))
-                metrics = radar.collection_metrics() if callable(getattr(radar, "collection_metrics", None)) else {}
                 payload["paper_public_data"] = {
                     "source": "paper_market_collector_radar",
                     "healthy_venues": healthy_venues,
