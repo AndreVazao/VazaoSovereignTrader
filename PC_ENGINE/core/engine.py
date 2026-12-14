@@ -1203,6 +1203,9 @@ class SovereignEngine:
         with self.lock:
             # Runtime lifecycle and the financial safety latch are separate.
             # OFF means workers are stopped; a persisted latch still blocks restart.
+            if self.state.status == "SAFE_MODE":
+                self.state.operational["safe_mode_latched"] = True
+                self.state.operational.setdefault("safe_mode_reason", "safe_mode_before_stop")
             self.state.status = "STOPPING" if active else "OFF"
             self.state.paper_collector = collector.snapshot() if collector else {"running": False}
             self.state.operational["shutdown"] = {
