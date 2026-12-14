@@ -15,7 +15,7 @@ from .base import ExchangeClient
 
 def redact_transport_secrets(value: object) -> str:
     """Remove proxy URL userinfo from any diagnostic text."""
-    return re.sub(r"(?i)(https?://)[^\\s/@]+@", r"\\1[redacted]@", str(value))
+    return re.sub(r"(?i)(https?://)[^\s/@]+@", r"\1[redacted]@", str(value))
 
 
 def configure_ccxt_transport(client):
