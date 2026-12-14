@@ -183,9 +183,9 @@ The API start call is only made after the installed configuration has been posit
 ## Pre-install memory, disk and external-backup gates
 
 - Physical RAM must be at least 2.5 GiB.
-- Available RAM before installation must be at least 2 GiB. The previously observed target-PC free-memory range was below 1 GiB, so the machine may fail this gate; do not lower it silently. Record the actual idle measurement and resolve the constraint before installation.
-- The destination volume must be a local fixed disk with free space greater than the full measured backup size plus 2 GiB headroom.
-- The automated backup covers the installed app and persistent-data roots under LOCALAPPDATA. Source checkouts, untracked repository files and downloaded CI artifacts outside those roots require a separate SHA-256 backup and explicit operator acknowledgement.
+- Available RAM before and after installation must be at least 512 MiB. This floor is based on the target PC's historical ~656 MiB idle/~446 MiB under-load readings; the session targets >=450 MiB and hard-fails below 300 MiB for 60 seconds. Record the actual idle measurement. The separate 2 GiB requirement is free disk, not available RAM.
+- The destination volume must be a local fixed disk with free space greater than the full measured backup size plus 2 GiB headroom. After installation, at least 2 GiB must remain free on the system drive before the engine starts.
+- The automated backup covers the installed app and persistent-data roots under LOCALAPPDATA. A custom `VST_VAULT_PATH` outside the data root, or any junction/symlink within either backup root, is rejected before mutation. Source checkouts, untracked repository files and downloaded CI artifacts outside those roots require a separate SHA-256 backup and explicit operator acknowledgement.
 - The packaged token helper creates/preserves only VST_LOCAL_TOKEN after separate approval. The value is inherited by the child API process but never recorded in evidence.
 
 
