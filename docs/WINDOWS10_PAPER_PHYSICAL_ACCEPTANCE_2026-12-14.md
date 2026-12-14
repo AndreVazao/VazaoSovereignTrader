@@ -2,7 +2,7 @@
 
 ## Purpose and authority boundary
 
-This checkpoint prepares the first physical acceptance on the target Windows 10 PC (approximately 3 GB RAM). The only permitted operating mode is PAPER with public/read-only market data. This document does not authorize LIVE/REAL, exchange credentials, real orders, transfers, automatic promotion, unattended boot execution, or a merge.
+This checkpoint prepares the first physical acceptance on the target Windows 10 PC (approximately 3 GB RAM). The only permitted operating mode is PAPER with public/read-only market data. This checkpoint provides no unattended boot execution. This document does not authorize LIVE/REAL, exchange credentials, real orders, transfers, automatic promotion, unattended boot execution, or a merge.
 
 The installer must remain manual-first. The operator may approve one controlled install/start session after the pre-install inventory and backup gates pass. Reboot must leave VST stopped; the operator starts it again explicitly after checking status. Do not add a Windows service, scheduled task, startup folder entry, or restart-on-failure policy during first acceptance.
 
@@ -22,7 +22,7 @@ The installer must remain manual-first. The operator may approve one controlled 
 - Python tests run: [49270884389](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884389) — completed success.
 - Trading engine PAPER smoke: [49270884336](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884336) — completed success.
 - Windows EXE workflow: [49270884265](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884265) — both `build-exe` and `build-installer` completed success, including install → upgrade → PAPER launch/health → uninstall and Learning Vault SHA-256 preservation.
-- The Windows workflow is fully green on the exact baseline SHA. The hosted install lifecycle proves CI behavior, not physical acceptance on the target Windows 10 PC.
+- The Windows workflow was fully green on the exact baseline SHA. The hosted install lifecycle proves CI behavior, not physical acceptance on the target Windows 10 PC.
 
 ## Exact release artefact — release gate (must be filled from CI, never guessed)
 
@@ -153,14 +153,16 @@ Any failed, missing, ambiguous or unmeasured gate is FAIL / NO-GO. Do not merge 
 4. Reinstall the previous known-good package only if its own provenance/hash is verified; otherwise leave VST stopped.
 5. Re-run read-only inventory and confirm no VST startup task/service/process remains and vault SHA-256 matches the chosen recovery point.
 
-## Automation gaps to close in this PR
+## Windows PowerShell 5.1 orchestrator
 
-The current repository has a read-only installed diagnostic helper, a manual-first installer, a graceful market-data stop helper, and a verified SQLite backup/verification library. It does not yet provide one tested Windows PowerShell 5.1 acceptance orchestrator that performs the preflight inventory, verified pre-install backup, installer hash gate, PAPER config validation, controlled launch/session, stop/restart/reboot checks and rollback without silently changing authority. Add this orchestrator and focused tests in this PR only if every step is fail-closed and no unattended startup is introduced.
+Entry point: `scripts/windows_paper_physical_acceptance.ps1`. It requires an interactive first approval, exact installer filename and SHA-256, exact baseline SHA, Windows 10, minimum RAM/free disk, read-only inventory, no existing VST writers/autostart, a unique timestamped backup with SHA-256 manifest, a second install confirmation, explicit PAPER/observational-only/loopback/no-credential config, health, bounded resource samples, cadence-file timestamps, graceful stop and manual restart/health. It writes redacted JSON evidence and stops fail-closed. It never deletes data, kills a process, creates a service/task/startup entry, enables autostart, or enables LIVE. The backup is a byte-preserving copy of the stopped user's VST install/data roots; the operator must separately perform the documented SQLite integrity/restore drill before full physical sign-off.
+
+The orchestrator reports `PASS_WITH_REBOOT_CHECK_PENDING` rather than claiming a reboot test. The operator must reboot manually, confirm VST did not start, and record that evidence; the automation deliberately does not schedule a post-reboot action. The script must be parsed/executed under Windows PowerShell 5.1 in CI. The physical PC test remains separate.
 
 ## Final checkpoint status
 
 - Baseline SHA: `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`.
 - Full Windows installer CI: PASS — run `49270884265`, both jobs successful on exact SHA.
 - Exact installer artifact ID/SHA-256: recorded above; artifact `16743129537`, installer hash `CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11`.
-- Physical Windows 10 acceptance: NOT RUN.
+- Physical Windows 10 acceptance: NOT RUN. The orchestrator is implemented but has not been run on the target PC.
 - Merge: NOT AUTHORIZED; this PR must remain Draft until explicit approval.
