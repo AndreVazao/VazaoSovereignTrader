@@ -42,7 +42,8 @@ try {
     $manifestPath = Join-Path $emptyBackup.path 'SHA256-MANIFEST.json'
     $manifestText = Get-Content -LiteralPath $manifestPath -Raw
     if ($manifestText.Trim() -ne '[]') { throw 'Empty backup manifest must be a JSON array.' }
-    $emptyParsed = @(Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
+    $emptyParsed = @()
+    if ($manifestText.Trim() -ne '[]') { $emptyParsed = @(ConvertFrom-Json -InputObject $manifestText -ErrorAction Stop) }
     if ($emptyParsed.Count -ne 0) { throw 'Empty backup manifest did not round-trip as empty.' }
 } finally {
     $env:LOCALAPPDATA = $previousLocalAppData
