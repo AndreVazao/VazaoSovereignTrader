@@ -52,6 +52,7 @@ def test_paper_watchdog_degrades_around_binance_and_selects_healthy_public_venue
         "coinbase": True,
         "okx": True,
     })
+    engine.config["symbols"] = ["BTC/USDT", "ETH/USDT"]
 
     allowed = engine._watchdog_gate(engine.exchanges["binance"])
 
