@@ -644,3 +644,83 @@ def test_snapshot_rejects_fractional_exchange_timestamp_instead_of_truncating():
     assert snapshots == []
     assert leads == []
     assert radar.quality_rejections == 1
+
+
+def test_observation_only_venue_rebaselines_after_three_consistent_cycles():
+    class Client:
+        def __init__(self):
+            self.timestamps = iter([2_000_000, 2_001_000, 2_002_000, 2_003_000])
+            self.prices = iter([100.0, 101.0, 102.0, 103.0])
+
+        def fetch_ticker(self, _symbol):
+            price = next(self.prices)
+            return {
+                "last": price, "bid": price - 0.1, "ask": price + 0.1,
+                "baseVolume": 10.0, "timestamp": next(self.timestamps),
+            }
+
+    radar = MarketRadar.__new__(MarketRadar)
+    radar.clients = {"binance": Client()}
+    radar.exchanges = ["binance"]
+    radar.symbols = ["BTC/USDT"]
+    radar.metadata_loaded_venues = {"binance"}
+    radar.per_venue_metrics = {"binance": {}}
+    radar.previous = {
+        ("binance", "BTC/USDT"): VenueSnapshot(
+            "binance", "BTC/USDT", 99.0, 98.9, 99.1, 10.0,
+            1_000_000, 1_000, None, local_monotonic_ns=1_000_000_000,
+        )
+    }
+    radar.last_pressure = {}
+    radar.quality_rejections = 0
+    radar.observation_only_progress = {}
+    radar.observation_only_recovery_samples = 3
+    radar.observation_only_rebaselines = 0
+    radar.max_temporal_gap_ms = 300_000
+    radar.max_source_progress_skew_ms = 60_000
+    radar._persist = lambda _snapshots, _leads: None
+
+    monotonic_values = [
+        1_999_000_000, 2_000_000_000,
+        2_999_000_000, 3_000_000_000,
+        3_999_000_000, 4_000_000_000,
+        4_999_000_000, 5_000_000_000,
+    ]
+    with patch("PC_ENGINE.radar.market_radar.time.monotonic_ns", side_effect=monotonic_values), \
+         patch("PC_ENGINE.radar.market_radar.time.time_ns", return_value=1_700_000_000_000_000_000):
+        first, _ = radar.snapshot()
+        second, _ = radar.snapshot()
+        third, _ = radar.snapshot()
+        fourth, _ = radar.snapshot()
+
+    assert first[0].observation_status == "source_timestamp_progress_ahead_observation_only"
+    assert second[0].observation_status == "source_timestamp_progress_ahead_observation_only"
+    assert third[0].observation_status == "source_timestamp_progress_ahead_observation_only"
+    assert radar.observation_only_rebaselines == 1
+    assert radar.previous[("binance", "BTC/USDT")].exchange_ts_ms == 2_002_000
+    assert radar.last_pressure == {}  # Rebaseline cycle cannot derive a return.
+    assert fourth[0].observation_status == "usable_for_descriptive_analysis_only"
+    assert radar.last_pressure["BTC/USDT"] > 0.0
+
+
+def test_numeric_string_exchange_timestamp_is_rejected():
+    class Client:
+        def fetch_ticker(self, _symbol):
+            return {
+                "last": 101.0, "bid": 100.9, "ask": 101.1,
+                "baseVolume": 12.0, "timestamp": "1700000000000",
+            }
+
+    radar = MarketRadar.__new__(MarketRadar)
+    radar.clients = {"binance": Client()}
+    radar.symbols = ["BTC/USDT"]
+    radar.previous = {}
+    radar.last_pressure = {}
+    radar.quality_rejections = 0
+    radar._persist = lambda _snapshots, _leads: None
+
+    snapshots, leads = radar.snapshot()
+
+    assert snapshots == []
+    assert leads == []
+    assert radar.quality_rejections == 1
