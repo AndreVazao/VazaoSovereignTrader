@@ -10,6 +10,8 @@ from typing import Any
 
 import ccxt
 
+from PC_ENGINE.exchanges.ccxt_client import configure_ccxt_transport
+
 from PC_ENGINE.market_events.jsonl_store import append_bounded_jsonl
 
 
@@ -108,10 +110,11 @@ class MarketRadar:
         for name in self.exchanges:
             try:
                 exchange_cls = getattr(ccxt, name)
-                self.clients[name] = exchange_cls({
+                client = exchange_cls({
                     "enableRateLimit": True,
                     "timeout": self.request_timeout_ms,
                 })
+                self.clients[name] = configure_ccxt_transport(client)
                 self.client_locks[name] = Lock()
                 # Do not perform network discovery during collector construction.
                 # CCXT lazily loads market metadata on the first public request;
