@@ -295,7 +295,7 @@ function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
             $value = $Node[$key]
             $childPath = "$Path.$name"
             $isEnvReference = $name.EndsWith('_env', [System.StringComparison]::OrdinalIgnoreCase)
-            if (-not $isEnvReference -and $name -match '(?i)(api.?key|secret|passphrase|token|password)' -and
+            if (-not $isEnvReference -and $name -match '(?i)(api.?key|private.?key|private|(^|[_-])key($|[_-])|secret|passphrase|token|password|credential)' -and
                 $null -ne $value -and -not ($value -is [bool]) -and
                 -not [string]::IsNullOrWhiteSpace([string]$value)) {
                 throw "Credential-like config value is forbidden at $childPath."
@@ -310,7 +310,7 @@ function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
             $value = $property.Value
             $childPath = "$Path.$name"
             $isEnvReference = $name.EndsWith('_env', [System.StringComparison]::OrdinalIgnoreCase)
-            if (-not $isEnvReference -and $name -match '(?i)(api.?key|secret|passphrase|token|password)' -and
+            if (-not $isEnvReference -and $name -match '(?i)(api.?key|private.?key|private|(^|[_-])key($|[_-])|secret|passphrase|token|password|credential)' -and
                 $null -ne $value -and -not ($value -is [bool]) -and
                 -not [string]::IsNullOrWhiteSpace([string]$value)) {
                 throw "Credential-like config value is forbidden at $childPath."
@@ -750,6 +750,9 @@ try {
         }
         $lastCpuByPid = $nextCpuByPid; $lastAt = $now
     }
+    $cadenceAssessment = Get-CadenceAssessment @($script:Evidence.cadence_intervals_seconds) $sessionStartedUtc $lastCadenceObservedUtc ([DateTime]::UtcNow) 30 3
+    $script:Evidence.cadence_assessment = $cadenceAssessment
+    Add-Gate 'cadence_observed' ([bool]$cadenceAssessment.passed) 'Requires three advancing intervals, an update during this session, and final mtime age <=30 seconds.'
     $script:Evidence.stop_api_requested = $false
     $stopResult = $null
     try {
@@ -791,9 +794,6 @@ try {
     } else {
         $script:Evidence.cadence_summary = [ordered]@{ samples = 0; status = 'NO_CADENCE_UPDATES_OBSERVED' }
     }
-    $cadenceAssessment = Get-CadenceAssessment @($script:Evidence.cadence_intervals_seconds) $sessionStartedUtc $lastCadenceObservedUtc ([DateTime]::UtcNow) 30 3
-    $script:Evidence.cadence_assessment = $cadenceAssessment
-    Add-Gate 'cadence_observed' ([bool]$cadenceAssessment.passed) 'Requires three advancing intervals, an update during this session, and final mtime age <=30 seconds.'
     $restartStartResult = Invoke-AuthenticatedEngineStart $apiBaseUri $apiToken
     Add-Gate 'authenticated_restart_api' ($restartStartResult.ok -eq $true -and [string]$restartStartResult.mode -ceq 'PAPER') 'Restart uses authenticated POST /start on the existing local API host; no second process or port bind.'
     $marketDataServiceProc = Start-MarketDataService $installRoot $marketDataRoot
