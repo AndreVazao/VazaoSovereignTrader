@@ -144,9 +144,8 @@ function Get-StartupInventory {
     return [ordered]@{ scheduled_tasks = $tasks; services = $services; run_entries = $runKeys; startup_files = $startupFiles }
 }
 function Get-EffectiveVaultPath {
+    # Only the current process environment is inherited by the child API host.
     $override = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'Process')
-    if ([string]::IsNullOrWhiteSpace($override)) { $override = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'User') }
-    if ([string]::IsNullOrWhiteSpace($override)) { $override = [Environment]::GetEnvironmentVariable('VST_VAULT_PATH', 'Machine') }
     $dataRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
     if ([string]::IsNullOrWhiteSpace($override)) { return (Join-Path $dataRoot 'vault') }
     $resolved = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($override))
