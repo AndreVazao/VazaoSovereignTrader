@@ -306,6 +306,14 @@ try {
     $configPath = Join-Path $installRoot 'config\config.local.json'
     Add-Gate 'installed_engine' (Test-Path -LiteralPath $engine -PathType Leaf) 'Expected per-user engine executable.'
     $script:Evidence.paper_config = Assert-PaperConfig $configPath
+    $apiPort = [int]$script:Evidence.paper_config.api_port
+    $apiBaseUri = "http://127.0.0.1:$apiPort"
+    $cfgForToken = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    $tokenEnvName = [string]$cfgForToken.server.local_control_token_env
+    if ([string]::IsNullOrWhiteSpace($tokenEnvName)) { $tokenEnvName = 'VST_LOCAL_TOKEN' }
+    $apiToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'Process')
+    if ([string]::IsNullOrWhiteSpace($apiToken)) { $apiToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'User') }
+    if ([string]::IsNullOrWhiteSpace($apiToken) -or $apiToken.Length -lt 32) { throw 'Configured local API token is missing or shorter than 32 characters.' }
     Add-Gate 'paper_config' $true 'Explicit PAPER, observational-only, no real authority, loopback and no credential values.'
     $post = Get-Inventory
     Assert-ExistingDataPreserved $pre $post $configPath
@@ -315,25 +323,31 @@ try {
         @($post.startup.startup_files).Count -eq 0) 'No VST autostart artifacts.'
     Add-Gate 'no_auto_launch_after_install' (@($post.processes).Count -eq 0) 'Installer did not launch VST automatically.'
     $script:Evidence.post_install_inventory = $post
+    Assert-PortAvailable $apiPort
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
-    $healthUri = 'http://127.0.0.1:8765/health'
+    $healthUri = "$apiBaseUri/health"
     $ready = $false
     for ($i = 0; $i -lt 60; $i++) {
         $proc.Refresh()
         if ($proc.HasExited) { throw "Engine exited before health check: $($proc.ExitCode)" }
         try {
             $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
-            if ($response.StatusCode -eq 200) { $ready = $true; break }
+            if ($response.StatusCode -eq 200) {
+                $healthPayload = $response.Content | ConvertFrom-Json -ErrorAction Stop
+                if (Test-HealthPayload $healthPayload) { $ready = $true; break }
+            }
         } catch { }
         Start-Sleep -Seconds 1
     }
-    Add-Gate 'paper_health' $ready 'Loopback health endpoint returned HTTP 200 while explicit PAPER config was verified.'
+    Add-Gate 'paper_health' $ready 'Health body confirms service, PAPER mode and engine_running=true.'
     $deadline = (Get-Date).AddMinutes($SessionMinutes)
     $cadencePath = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData\market-data\radar\market_data_health.json'
     $lastCpuByPid = @{}
     foreach ($item in @(Get-VstProcessObjects)) { $lastCpuByPid[[string]$item.Id] = $item.TotalProcessorTime.TotalSeconds }
-    $lastAt = [DateTime]::UtcNow
+    $sessionStartedUtc = [DateTime]::UtcNow
+    $lastAt = $sessionStartedUtc
     $lastCadenceUtc = $null
+    $lastCadenceObservedUtc = $null
     $script:Evidence.cadence_intervals_seconds = @()
     $highPrivateSamples = 0
     $lowRamSamples = 0
@@ -364,7 +378,8 @@ try {
         $cadenceInterval = $null
         if (Test-Path -LiteralPath $cadencePath) {
             $cadenceUtc = (Get-Item -LiteralPath $cadencePath).LastWriteTimeUtc
-            if ($null -ne $lastCadenceUtc -and $cadenceUtc -gt $lastCadenceUtc) {
+            if ($cadenceUtc -ge $sessionStartedUtc) { $lastCadenceObservedUtc = $cadenceUtc }
+            if ($null -ne $lastCadenceUtc -and $cadenceUtc -gt $lastCadenceUtc -and $cadenceUtc -ge $sessionStartedUtc) {
                 $cadenceInterval = ($cadenceUtc - $lastCadenceUtc).TotalSeconds
                 $script:Evidence.cadence_intervals_seconds += [Math]::Round($cadenceInterval, 3)
             }
@@ -388,13 +403,16 @@ try {
         $lastCpuByPid = $nextCpuByPid; $lastAt = $now
     }
     $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
+    $script:Evidence.stop_api_requested = $false
+    try { $script:Evidence.stop_api_requested = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken }
+    catch { $script:Evidence.stop_api_error = $_.Exception.GetType().Name }
     if (Test-Path -LiteralPath $stopScript) {
         & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
         if ($LASTEXITCODE -ne 0) { throw 'Graceful market-data stop helper failed.' }
     }
     if ($proc -and -not $proc.HasExited) {
-        $proc.CloseMainWindow() | Out-Null
-        if (-not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively; do not kill or uninstall it.' }
+        $closed = $proc.CloseMainWindow()
+        if (-not $closed -or -not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively after authenticated API stop; no force-kill is permitted.' }
     }
     $remainingAfterStop = @(Get-VstProcesses)
     Add-Gate 'graceful_stop' ($proc.HasExited -and $remainingAfterStop.Count -eq 0) 'Engine and all named VST worker processes exited after controlled session.'
@@ -409,7 +427,10 @@ try {
     } else {
         $script:Evidence.cadence_summary = [ordered]@{ samples = 0; status = 'NO_CADENCE_UPDATES_OBSERVED' }
     }
-    Add-Gate 'cadence_observed' ($sortedCadence.Count -gt 0) 'At least one advancing local market-data health timestamp was observed.'
+    $cadenceAssessment = Get-CadenceAssessment @($script:Evidence.cadence_intervals_seconds) $sessionStartedUtc $lastCadenceObservedUtc ([DateTime]::UtcNow) 30 3
+    $script:Evidence.cadence_assessment = $cadenceAssessment
+    Add-Gate 'cadence_observed' ([bool]$cadenceAssessment.passed) 'Requires three advancing intervals, an update during this session, and final mtime age <=30 seconds.'
+    Assert-PortAvailable $apiPort
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
     $restartReady = $false
     for ($i = 0; $i -lt 60; $i++) {
@@ -417,14 +438,24 @@ try {
         if ($proc.HasExited) { throw 'Engine exited during controlled restart.' }
         try {
             $restartResponse = Invoke-WebRequest -UseBasicParsing -Uri $healthUri -TimeoutSec 2
-            if ($restartResponse.StatusCode -eq 200) { $restartReady = $true; break }
+            if ($restartResponse.StatusCode -eq 200) {
+                $restartPayload = $restartResponse.Content | ConvertFrom-Json -ErrorAction Stop
+                if (Test-HealthPayload $restartPayload) { $restartReady = $true; break }
+            }
         } catch { }
         Start-Sleep -Seconds 1
     }
-    Add-Gate 'manual_restart_health' $restartReady 'A second explicit PAPER start returned HTTP 200.'
+    Add-Gate 'manual_restart_health' $restartReady 'Restart health body confirms service, PAPER mode and engine_running=true.'
+    $script:Evidence.restart_stop_api_requested = $false
+    try { $script:Evidence.restart_stop_api_requested = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken }
+    catch { $script:Evidence.restart_stop_api_error = $_.Exception.GetType().Name }
+    if (Test-Path -LiteralPath $stopScript) {
+        & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $stopScript
+        if ($LASTEXITCODE -ne 0) { throw 'Restart market-data stop helper failed.' }
+    }
     if ($proc -and -not $proc.HasExited) {
-        $proc.CloseMainWindow() | Out-Null
-        if (-not $proc.WaitForExit(30000)) { throw 'Restarted engine did not stop cooperatively.' }
+        $closed = $proc.CloseMainWindow()
+        if (-not $closed -or -not $proc.WaitForExit(30000)) { throw 'Restarted engine did not stop cooperatively; no force-kill is permitted.' }
     }
     $remainingAfterRestart = @(Get-VstProcesses)
     Add-Gate 'restart_stop' ($proc.HasExited -and $remainingAfterRestart.Count -eq 0) 'Restarted engine and all named VST worker processes exited cooperatively.'
@@ -447,6 +478,7 @@ catch {
     Write-Error ("Acceptance stopped fail-closed: " + $_.Exception.Message)
 }
 finally {
+    if (-not $script:OperatorApproved) { return }
     $script:Evidence.finished_utc = [DateTime]::UtcNow.ToString('o')
     $reportRoot = $script:ValidatedEvidenceRoot
     if ([string]::IsNullOrWhiteSpace([string]$reportRoot)) {
