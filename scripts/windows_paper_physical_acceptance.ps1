@@ -295,7 +295,7 @@ function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
             $value = $Node[$key]
             $childPath = "$Path.$name"
             $isEnvReference = $name.EndsWith('_env', [System.StringComparison]::OrdinalIgnoreCase)
-            if (-not $isEnvReference -and $name -match '(?i)(api.?key|private.?key|private|(^|[_-])key($|[_-])|secret|passphrase|token|password|credential)' -and
+            if (-not $isEnvReference -and $name -match '(?i)(api.?key|private.?key|private|key|secret|passphrase|token|password|credential)' -and
                 $null -ne $value -and -not ($value -is [bool]) -and
                 -not [string]::IsNullOrWhiteSpace([string]$value)) {
                 throw "Credential-like config value is forbidden at $childPath."
@@ -310,7 +310,7 @@ function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
             $value = $property.Value
             $childPath = "$Path.$name"
             $isEnvReference = $name.EndsWith('_env', [System.StringComparison]::OrdinalIgnoreCase)
-            if (-not $isEnvReference -and $name -match '(?i)(api.?key|private.?key|private|(^|[_-])key($|[_-])|secret|passphrase|token|password|credential)' -and
+            if (-not $isEnvReference -and $name -match '(?i)(api.?key|private.?key|private|key|secret|passphrase|token|password|credential)' -and
                 $null -ne $value -and -not ($value -is [bool]) -and
                 -not [string]::IsNullOrWhiteSpace([string]$value)) {
                 throw "Credential-like config value is forbidden at $childPath."
