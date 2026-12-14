@@ -749,6 +749,8 @@ class SovereignEngine:
 
     def _enter_real_fail_safe(self, reason: str, data: dict | None = None) -> None:
         """Leave REAL immediately on a critical runtime condition."""
+        if not isinstance(getattr(self.state, "operational", None), dict):
+            self.state.operational = {}
         gate = getattr(self, "execution_gate", None)
         if gate is not None:
             gate.fail_safe(str(reason))
@@ -784,6 +786,8 @@ class SovereignEngine:
         self._refresh_health_isolation()
 
     def _enter_safe_state(self, reason: str, data: dict | None = None) -> None:
+        if not isinstance(getattr(self.state, "operational", None), dict):
+            self.state.operational = {}
         if getattr(self, "mode", "PAPER") == "REAL":
             self._enter_real_fail_safe(reason, data)
         else:
@@ -1505,7 +1509,7 @@ class SovereignEngine:
                 ))
             else:
                 signals.append(HealthSignal(
-                    "paper_public_data_unavailable", Severity.WARNING,
+                    "paper_public_data_unavailable", Severity.CRITICAL,
                     "PAPER is holding because no public venue is currently healthy",
                 ))
 
