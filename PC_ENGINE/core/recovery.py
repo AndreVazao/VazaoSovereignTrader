@@ -62,7 +62,7 @@ class RecoveryManager:
         risk_state: Dict | None,
         generation: int,
         runtime_status: str = "OFF",
-        safe_mode_latched: bool = False,
+        safe_mode_latched: bool | None = None,
         safe_mode_reason: str = "",
     ) -> dict:
         payload = {
@@ -76,7 +76,7 @@ class RecoveryManager:
             "financial_account": dict(financial_account or {}),
             "risk_state": dict(risk_state or {}),
             "runtime_status": str(runtime_status or "OFF").upper(),
-            "safe_mode_latched": bool(safe_mode_latched),
+            "safe_mode_latched": bool(str(runtime_status or "OFF").upper() == "SAFE_MODE") if safe_mode_latched is None else bool(safe_mode_latched),
             "safe_mode_reason": str(safe_mode_reason or "")[:256],
         }
         payload["integrity_sha256"] = _digest(payload)
