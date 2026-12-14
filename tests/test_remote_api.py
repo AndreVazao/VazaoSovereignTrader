@@ -638,3 +638,27 @@ def test_paper_collector_resource_diagnostics_require_auth_and_are_read_only(mon
     assert payload["execution_authorized"] is False
     assert payload["order_authority"] is False
     assert "learning_path" not in payload
+
+
+
+def test_status_exposes_paper_market_data_hold_after_collector_stops(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("VST_TEST_TOKEN", "secret-token")
+    engine = FakeEngine()
+    engine.state = SimpleNamespace(operational={
+        "paper_market_data": {
+            "state": "DEGRADED",
+            "action": "HOLD_NEW_ENTRIES",
+            "healthy_venues": ["bingx", "okx", "coinbase"],
+        }
+    })
+    client = create_app(engine, token_env="VST_TEST_TOKEN").test_client()
+
+    response = client.get("/status", headers={"X-Token": "secret-token"})
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["paper_market_data"]["state"] == "DEGRADED"
+    assert payload["paper_market_data"]["action"] == "HOLD_NEW_ENTRIES"
+    assert payload["paper_market_data"]["healthy_venues"] == ["bingx", "okx", "coinbase"]
