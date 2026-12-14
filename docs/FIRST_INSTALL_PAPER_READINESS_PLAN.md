@@ -522,3 +522,10 @@ This checkpoint supersedes Sections 9–14 for the repository baseline, active f
 
 ### Release decision
 **NOT READY for physical first installation or operational release.** Hosted CI on the exact final PR #619 HEAD, independent review and all physical acceptance gates must pass first. Keep PR #619 Draft and do not merge without explicit owner approval.
+
+
+### External checkout and artifact preservation gate
+The automated backup in PR #619 covers only `%LOCALAPPDATA%\VazaoSovereignTrader` and `%LOCALAPPDATA%\VazaoSovereignTraderData`. External VST source checkouts, untracked files and downloaded CI artifacts outside those roots are not silently assumed to be backed up. Before installation, the operator must separately inventory and SHA-256-backup each such location, or explicitly attest that no external roots exist. The script records that acknowledgement but does not claim to copy those external paths.
+
+### Local token setup
+The orchestrator requires the installed `scripts\ensure_windows_token.ps1` helper, asks for a separate `CONFIGURE LOCAL TOKEN` approval, preserves or creates only the per-user `VST_LOCAL_TOKEN`, and places that value in the orchestrator process environment so the child API host inherits it. The token is not an exchange credential and is never written to evidence. The API host must bind exactly to `127.0.0.1`; ambiguous `localhost`/IPv6 configurations are rejected.

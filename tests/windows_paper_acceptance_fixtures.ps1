@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($OrchestratorPath, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
+$required = @('Test-OperatorApproval','Test-MinimumPhysicalRam','Test-MinimumAvailableRam','Test-HealthLivenessPayload','Test-HealthPayload','Test-EngineStoppedHealthPayload','Assert-NoCredentialValues','Assert-PortAvailable','Write-BackupManifest','Get-CadenceAssessment','Invoke-AuthenticatedEngineStart','Invoke-AuthenticatedEngineStop','Get-Sha256','Save-VerifiedBackup')
 foreach ($name in $required) {
     $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (-not $functionAst) { throw "Missing helper function: $name" }
@@ -14,6 +14,9 @@ if (-not (Test-OperatorApproval 'APPROVE PAPER INSTALL')) { throw 'Exact operato
 if (Test-OperatorApproval 'approve paper install') { throw 'Case-insensitive operator approval was incorrectly accepted.' }
 if (-not (Test-MinimumPhysicalRam 2560MB) -or -not (Test-MinimumPhysicalRam 3GB) -or (Test-MinimumPhysicalRam (2560MB - 1))) {
     throw 'Physical RAM threshold fixture matrix failed.'
+}
+if (-not (Test-MinimumAvailableRam 2GB) -or (Test-MinimumAvailableRam (2GB - 1))) {
+    throw 'Available RAM threshold fixture matrix failed.'
 }
 
 $goodHealth = '{"ok":true,"service":"VazaoSovereignTrader","mode":"PAPER","engine_status":"RUNNING","engine_running":true}' | ConvertFrom-Json

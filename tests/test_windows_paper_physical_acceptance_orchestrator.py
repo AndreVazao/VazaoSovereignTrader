@@ -243,3 +243,38 @@ def test_windows_paper_acceptance_engine_stop_does_not_terminate_local_api_host(
     assert "Test-EngineStoppedHealthPayload" in script
     assert "$proc.CloseMainWindow()" not in script
     assert "WaitForExit" not in script
+
+
+def test_windows_paper_acceptance_preflight_requires_available_ram_and_backup_capacity():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "function Test-MinimumAvailableRam" in script
+    assert "minimum_available_ram" in script
+    assert "Test-MinimumAvailableRam $availableRamBytes" in script
+    assert "$backupBytes + 2GB" in script
+    assert "minimum_free_disk" in script
+    assert "evidenceDriveIsFixed" in script
+
+
+def test_windows_paper_acceptance_creates_only_the_local_vst_token_and_passes_it_to_child_host():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "ensure_windows_token.ps1" in script
+    assert "CONFIGURE LOCAL TOKEN" in script
+    assert "VST_LOCAL_TOKEN" in script
+    assert "SetEnvironmentVariable($tokenEnvName, $apiToken, 'Process')" in script
+    assert "apiToken" not in script[script.index("finally {"):]
+    assert "127.0.0.1" in script
+
+
+def test_windows_paper_acceptance_requires_explicit_external_checkout_and_artifact_backup_acknowledgement():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "EXTERNAL BACKUP VERIFIED" in script
+    assert "NO EXTERNAL ROOTS" in script
+    assert "external_backup_acknowledgement" in script
+
+
+def test_windows_paper_acceptance_autostart_scan_checks_task_arguments_and_shortcut_targets():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$_.Actions" in script
+    assert "$_.Arguments" in script
+    assert "$_.TaskPath" in script
+    assert "$shortcut.TargetPath" in script

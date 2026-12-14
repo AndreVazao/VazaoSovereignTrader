@@ -176,3 +176,12 @@ The installed EXE hosts both the Flask control API and the PAPER engine, but `PO
 The physical acceptance sequence therefore finishes with the API host intentionally retained for local status/control, the engine OFF, and zero active VST worker processes. The operator performs the reboot check manually and confirms that no process starts automatically after login. The script does not force-terminate the API host or any worker.
 
 The API start call is only made after the installed configuration has been positively verified as PAPER, observational-only, with real execution and automatic promotion disabled, and the API bound to loopback. A persisted financial safety latch is never cleared to make restart pass.
+
+
+## Pre-install memory, disk and external-backup gates
+
+- Physical RAM must be at least 2.5 GiB.
+- Available RAM before installation must be at least 2 GiB. The previously observed target-PC free-memory range was below 1 GiB, so the machine may fail this gate; do not lower it silently. Record the actual idle measurement and resolve the constraint before installation.
+- The destination volume must be a local fixed disk with free space greater than the full measured backup size plus 2 GiB headroom.
+- The automated backup covers the installed app and persistent-data roots under LOCALAPPDATA. Source checkouts, untracked repository files and downloaded CI artifacts outside those roots require a separate SHA-256 backup and explicit operator acknowledgement.
+- The packaged token helper creates/preserves only VST_LOCAL_TOKEN after separate approval. The value is inherited by the child API process but never recorded in evidence.

@@ -88,8 +88,12 @@ function Get-StartupInventory {
     $tasks = @()
     if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
         $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
+            $actionText = @($_.Actions | ForEach-Object {
+                @([string]$_.Execute, [string]$_.Arguments, [string]$_.WorkingDirectory) -join ' '
+            }) -join ' '
             $_.TaskName -match 'VazaoSovereignTrader|VST' -or
-            ($_.Actions.Execute -join ' ') -match 'VazaoSovereignTrader|VST'
+            $_.TaskPath -match 'VazaoSovereignTrader|VST' -or
+            $actionText -match 'VazaoSovereignTrader|VST'
         } | ForEach-Object { [ordered]@{ task = $_.TaskName; state = [string]$_.State } })
     }
     $services = @(Get-CimInstance Win32_Service | Where-Object {
@@ -102,8 +106,17 @@ function Get-StartupInventory {
         (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup')
     )) {
         if (Test-Path -LiteralPath $startupDir -PathType Container) {
+            $shortcutShell = $null
             foreach ($file in @(Get-ChildItem -LiteralPath $startupDir -File -Force -ErrorAction Stop)) {
-                if ($file.Name -match 'VST|VazaoSovereignTrader') {
+                $referenceText = [string]$file.Name
+                if ($file.Extension -ieq '.lnk') {
+                    if ($null -eq $shortcutShell) { $shortcutShell = New-Object -ComObject WScript.Shell }
+                    $shortcut = $shortcutShell.CreateShortcut($file.FullName)
+                    $referenceText += ' ' + [string]$shortcut.TargetPath + ' ' + [string]$shortcut.Arguments
+                } elseif ($file.Extension -in @('.ps1', '.bat', '.cmd', '.vbs', '.js')) {
+                    $referenceText += ' ' + (Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop)
+                }
+                if ($referenceText -match 'VST|VazaoSovereignTrader') {
                     $startupFiles += [ordered]@{ path = $file.FullName; name = $file.Name }
                 }
             }
@@ -163,6 +176,9 @@ function Test-OperatorApproval([string]$Value) {
 }
 function Test-MinimumPhysicalRam([int64]$RamBytes) {
     return ($RamBytes -ge 2560MB)
+}
+function Test-MinimumAvailableRam([int64]$AvailableRamBytes) {
+    return ($AvailableRamBytes -ge 2GB)
 }
 function Test-HealthLivenessPayload($Payload) {
     return ($null -ne $Payload -and $Payload.ok -eq $true -and
@@ -283,14 +299,18 @@ function Assert-PaperConfig([string]$Path) {
     if ($cfg.fast_path -and $cfg.fast_path.allow_real -ne $false) {
         throw 'fast_path.allow_real must be explicitly false.'
     }
-    if ($null -eq $cfg.server -or [string]$cfg.server.host -notin @('127.0.0.1', 'localhost')) {
-        throw 'API server must bind to loopback only.'
+    if ($null -eq $cfg.server -or [string]$cfg.server.host -cne '127.0.0.1') {
+        throw 'API server must bind exactly to 127.0.0.1; ambiguous localhost/IPv6 binding is not accepted.'
     }
+    $tokenEnvName = [string](Get-OptionalProperty $cfg.server 'local_control_token_env')
+    if ([string]::IsNullOrWhiteSpace($tokenEnvName)) { $tokenEnvName = 'VST_LOCAL_TOKEN' }
+    if ($tokenEnvName -cne 'VST_LOCAL_TOKEN') { throw 'Only the packaged VST_LOCAL_TOKEN environment name is accepted.' }
     Assert-NoCredentialValues $cfg
     $port = [int](Get-OptionalProperty $cfg.server 'port')
     if ($port -lt 1 -or $port -gt 65535) { throw 'Configured API server port must be between 1 and 65535.' }
     return [ordered]@{ mode = 'PAPER'; observational_only = $true; allow_real = $false
-        auto_promote_real = $false; loopback_only = $true; api_port = $port; credential_values_exported = $false }
+        auto_promote_real = $false; loopback_only = $true; api_port = $port
+        token_env_name = $tokenEnvName; credential_values_exported = $false }
 }
 function Assert-ExistingDataPreserved($Before, $After, [string]$ConfigPath) {
     $dataRoot = Join-Path $env:LOCALAPPDATA 'VazaoSovereignTraderData'
@@ -401,7 +421,17 @@ try {
     $script:Evidence.pre_install_inventory = $pre
     Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
     Add-Gate 'no_running_vst_processes' (@($pre.processes).Count -eq 0) 'Existing VST writers must be stopped before backup.'
-    Add-Gate 'minimum_free_disk' ($pre.hardware.system_drive_free_bytes -ge 2GB) 'At least 2 GiB free required.'
+    $availableRamBytes = [int64]$pre.hardware.available_ram_bytes
+    Add-Gate 'minimum_available_ram' (Test-MinimumAvailableRam $availableRamBytes) ("At least 2 GiB available RAM required before installation; measured bytes: " + $availableRamBytes)
+    $evidenceDriveRoot = [IO.Path]::GetPathRoot($evidenceFull)
+    $evidenceDriveId = $evidenceDriveRoot.TrimEnd('\')
+    $evidenceDisk = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $evidenceDriveId + "'")
+    $backupBytes = [int64]0
+    foreach ($entry in @($pre.file_hashes)) { $backupBytes += [int64]$entry.size }
+    $requiredFreeDiskBytes = $backupBytes + 2GB
+    $evidenceFreeBytes = if ($evidenceDisk) { [int64]$evidenceDisk.FreeSpace } else { [int64]0}
+    $evidenceDriveIsFixed = ($null -ne $evidenceDisk -and [int]$evidenceDisk.DriveType -eq 3)
+    Add-Gate 'minimum_free_disk' ($evidenceDriveIsFixed -and $evidenceFreeBytes -ge $requiredFreeDiskBytes) ("Backup volume requires " + $requiredFreeDiskBytes + " free bytes (source bytes plus 2 GiB headroom); measured: " + $evidenceFreeBytes)
     if (@($pre.startup.scheduled_tasks).Count -or @($pre.startup.services).Count -or @($pre.startup.run_entries).Count -or @($pre.startup.startup_files).Count) {
         throw 'Existing VST autostart/task/service entry detected; preserve and investigate before continuing.'
     }
@@ -410,7 +440,16 @@ try {
     $backupPath = Join-Path $EvidenceRoot ("backup-" + $stamp)
     if (Test-Path -LiteralPath $backupPath) { throw 'Backup destination already exists; refusing overwrite.' }
     $script:Evidence.backup = Save-VerifiedBackup $pre $backupPath
+    $script:Evidence.backup_capacity = [ordered]@{
+        source_bytes = $backupBytes
+        required_free_disk_bytes = $requiredFreeDiskBytes
+        observed_free_disk_bytes = $evidenceFreeBytes
+        destination_drive = $evidenceDriveId
+    }
     Add-Gate 'backup_sha256' $true ("Verified immutable-by-convention backup: " + $backupPath)
+    $externalBackupAck = Read-Host 'For VST source checkouts, untracked files or CI artifacts outside the two LOCALAPPDATA roots: type EXTERNAL BACKUP VERIFIED after a separate SHA-256 backup, or NO EXTERNAL ROOTS if none exist'
+    $externalBackupPassed = ($externalBackupAck -ceq 'EXTERNAL BACKUP VERIFIED' -or $externalBackupAck -ceq 'NO EXTERNAL ROOTS')
+    Add-Gate 'external_backup_acknowledgement' $externalBackupPassed 'External source checkouts/artifacts must be separately backed up and verified, or explicitly confirmed absent.'
     $resolvedInstaller = (Resolve-Path -LiteralPath $InstallerPath -ErrorAction Stop).Path
     if ([IO.Path]::GetFileName($resolvedInstaller) -cne 'VazaoSovereignTrader-Setup-2026.11.1.exe') {
         throw 'Installer filename does not match the pinned release.'
@@ -430,12 +469,17 @@ try {
     $script:Evidence.paper_config = Assert-PaperConfig $configPath
     $apiPort = [int]$script:Evidence.paper_config.api_port
     $apiBaseUri = "http://127.0.0.1:$apiPort"
-    $cfgForToken = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-    $tokenEnvName = [string]$cfgForToken.server.local_control_token_env
-    if ([string]::IsNullOrWhiteSpace($tokenEnvName)) { $tokenEnvName = 'VST_LOCAL_TOKEN' }
-    $apiToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'Process')
-    if ([string]::IsNullOrWhiteSpace($apiToken)) { $apiToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'User') }
+    $tokenEnvName = [string]$script:Evidence.paper_config.token_env_name
+    $tokenHelper = Join-Path $installRoot 'scripts\ensure_windows_token.ps1'
+    Add-Gate 'local_token_helper' (Test-Path -LiteralPath $tokenHelper -PathType Leaf) 'Packaged local-token helper is required; exchange credentials are not used.'
+    $tokenApproval = Read-Host 'Type CONFIGURE LOCAL TOKEN to generate/preserve only the local VST control token'
+    Add-Gate 'local_token_approval' ($tokenApproval -ceq 'CONFIGURE LOCAL TOKEN') 'Separate approval required before creating/preserving the local control token.'
+    & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $tokenHelper
+    if ($LASTEXITCODE -ne 0) { throw 'Local VST token helper failed.' }
+    $apiToken = [Environment]::GetEnvironmentVariable($tokenEnvName, 'User')
     if ([string]::IsNullOrWhiteSpace($apiToken) -or $apiToken.Length -lt 32) { throw 'Configured local API token is missing or shorter than 32 characters.' }
+    [Environment]::SetEnvironmentVariable($tokenEnvName, $apiToken, 'Process')
+    Add-Gate 'local_token_ready' $true 'A strong per-user VST_LOCAL_TOKEN is available to the child API host; value is not recorded.'
     Add-Gate 'paper_config' $true 'Explicit PAPER, observational-only, no real authority, loopback and no credential values.'
     $post = Get-Inventory
     Assert-ExistingDataPreserved $pre $post $configPath
