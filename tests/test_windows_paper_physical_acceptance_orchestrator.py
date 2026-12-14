@@ -1,0 +1,66 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ORCHESTRATOR = ROOT / "scripts" / "windows_paper_physical_acceptance.ps1"
+
+
+def test_windows_paper_acceptance_orchestrator_is_single_interactive_fail_closed_entrypoint():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    for required in (
+        "#requires -Version 5.1",
+        "APPROVE PAPER INSTALL",
+        "INSTALL PAPER",
+        "pre_install_inventory",
+        "backup_sha256",
+        "SHA256-MANIFEST.json",
+        "installer_sha256",
+        "paper_config",
+        "paper_health",
+        "manual_restart_health",
+        "graceful_stop",
+        "PASS_WITH_REBOOT_CHECK_PENDING",
+    ):
+        assert required in script
+
+
+def test_windows_paper_acceptance_orchestrator_enforces_paper_only_and_loopback():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    for required in (
+        "$cfg.mode -ne 'PAPER'",
+        "$cfg.radar.observational_only -ne $true",
+        "$cfg.autonomous_execution.allow_real -ne $false",
+        "$cfg.autonomous_execution.auto_promote_real -ne $false",
+        "127.0.0.1",
+        "Exchange credential material is forbidden",
+        "no_autostart_after_install",
+    ):
+        assert required in script
+
+
+def test_windows_paper_acceptance_orchestrator_never_installs_autostart_or_deletes_user_data():
+    script = ORCHESTRATOR.read_text(encoding="utf-8").lower()
+    assert "install_windows_autostart.ps1" not in script
+    assert "register-scheduledtask" not in script
+    assert "new-service" not in script
+    assert "remove-item" not in script
+    assert "stop-process" not in script
+    assert "robocopy.exe" in script
+    assert "reboot_check" in script
+
+
+def test_windows_paper_acceptance_orchestrator_records_bounded_resource_and_cadence_evidence():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    for required in (
+        "SessionMinutes",
+        "private_bytes",
+        "working_set_bytes",
+        "cpu_pct_machine",
+        "available_ram_bytes",
+        "cadence_file_last_write_utc",
+        "900MB",
+        "300MB",
+        "70",
+        "EvidenceRoot",
+    ):
+        assert required in script
