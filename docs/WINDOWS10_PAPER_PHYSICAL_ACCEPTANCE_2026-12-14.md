@@ -44,7 +44,7 @@ Do not install until the workflow run is completed successfully, the installer a
 
 ### Gate 0 — target readiness
 
-Record Windows edition/build, architecture, CPU model/logical cores, physical RAM, free disk, available RAM, power state, and current VST processes. Confirm Windows 10 and at least 3 GB physical RAM. Close memory-heavy applications. Do not disable Defender, firewall, TLS, or Windows security controls to make installation pass.
+Record Windows edition/build, architecture, CPU model/logical cores, physical RAM, free disk, available RAM, power state, and current VST processes. Confirm Windows 10 and at least 2.5 GiB physical RAM. This lower bound intentionally accommodates nominal 3 GB PCs whose WMI-reported usable total can be below 3 GiB; the independent available-RAM and sustained pressure gates remain mandatory. Close memory-heavy applications. Do not disable Defender, firewall, TLS, or Windows security controls to make installation pass.
 
 ### Gate 1 — read-only pre-install inventory
 
@@ -93,7 +93,7 @@ Generate/preserve only the local VST control token with the packaged helper. It 
 
 ### Gate 5 — controlled start and PAPER session
 
-Start the installed engine explicitly as the Windows user. Verify `GET http://127.0.0.1:8765/health`, authenticated status, runtime mode PAPER, market-data collector status, and explicit HOLD when market data is insufficient. Verify that no REAL execution path or order submission is attempted.
+Start the installed engine explicitly as the Windows user. Read the API port from `server.port`; prove the loopback port is free before each start. Verify the complete `GET /health` body (`service=VazaoSovereignTrader`, `mode=PAPER`, `engine_running=true`) on initial start and restart, not merely HTTP 200. Verify that no REAL execution path or order submission is attempted.
 
 Keep the first acceptance session bounded: 30 minutes initially, then extend only if all resource and data-quality gates remain PASS. Record UTC start/end, process tree, data timestamps, venue/symbol health, collector request counts, polling cadence, errors, skipped symbols and resource samples.
 
@@ -120,7 +120,8 @@ Learning must be evidence-driven and PAPER-only. Record database row/event count
 
 ### Stop, restart and reboot
 
-- Stop via the documented graceful stop endpoint/helper; wait for every producer/worker to exit.
+- Stop via authenticated `POST /stop` using the configured local VST token in the `X-Token` header (never record the token), then invoke `stop_market_data_service.ps1` on both stop cycles.
+- `CloseMainWindow()` is only a cooperative fallback if the API stop does not close the process. Never force-kill.
 - PASS only when shutdown reports OFF, zero active workers, elapsed time within configured budget, and no new writes after stop.
 - Restart manually once; confirm PAPER mode and vault continuity. A persistent financial safety latch must remain latched; operational no-data HOLD must not become a financial latch.
 - Reboot test: ensure no VST process starts automatically after Windows login. Verify no VST scheduled task/service/startup entry. The operator may manually start after reboot and re-check PAPER status.
@@ -155,9 +156,9 @@ Any failed, missing, ambiguous or unmeasured gate is FAIL / NO-GO. Do not merge 
 
 ## Windows PowerShell 5.1 orchestrator
 
-Entry point: `scripts/windows_paper_physical_acceptance.ps1`. It requires an interactive first approval, exact installer filename and SHA-256, exact baseline SHA, Windows 10, minimum RAM/free disk, read-only inventory, no existing VST writers/autostart, a unique timestamped backup with SHA-256 manifest, a second install confirmation, explicit PAPER/observational-only/loopback/no-credential config, health, bounded resource samples, cadence-file timestamps, graceful stop and manual restart/health. It writes redacted JSON evidence and stops fail-closed. It never deletes data, kills a process, creates a service/task/startup entry, enables autostart, or enables LIVE. The backup is a byte-preserving copy of the stopped user's VST install/data roots; the operator must separately perform the documented SQLite integrity/restore drill before full physical sign-off.
+Entry point: `scripts/windows_paper_physical_acceptance.ps1`. It requires an interactive first approval, exact installer filename and SHA-256, exact baseline SHA, Windows 10, minimum 2.5 GiB RAM/free disk, read-only inventory, no existing VST writers/autostart, a unique timestamped backup with SHA-256 manifest, a second install confirmation, explicit PAPER/observational-only/loopback config with recursive credential-value scanning (allowing `*_env` references only), health-body validation, configured-port availability checks, bounded resource samples, at least three cadence intervals updated during the session with final mtime age <=30 seconds, authenticated graceful stop and manual restart/health. It writes redacted JSON evidence and stops fail-closed. It never deletes data, kills a process, creates a service/task/startup entry, enables autostart, or enables LIVE. The backup is a byte-preserving copy of the stopped user's VST install/data roots; the operator must separately perform the documented SQLite integrity/restore drill before full physical sign-off.
 
-The orchestrator reports `PASS_WITH_REBOOT_CHECK_PENDING` rather than claiming a reboot test. The operator must reboot manually, confirm VST did not start, and record that evidence; the automation deliberately does not schedule a post-reboot action. The script must be parsed/executed under Windows PowerShell 5.1 in CI. The physical PC test remains separate.
+The orchestrator only writes evidence after the first explicit operator approval. Empty backups produce a valid `[]` JSON manifest and pass only when the source inventory is also empty. The orchestrator reports `PASS_WITH_REBOOT_CHECK_PENDING` rather than claiming a reboot test. The operator must reboot manually, confirm VST did not start, and record that evidence; the automation deliberately does not schedule a post-reboot action. The script must be parsed/executed under Windows PowerShell 5.1 in CI. The physical PC test remains separate.
 
 ## Final checkpoint status
 
