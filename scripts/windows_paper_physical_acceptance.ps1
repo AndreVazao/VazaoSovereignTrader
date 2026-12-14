@@ -113,6 +113,12 @@ function Get-Inventory {
         install_root = $install; data_root = $data
     }
 }
+function Get-OptionalProperty($Object, [string]$Name) {
+    if ($null -eq $Object) { return $null }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
 function Assert-PaperConfig([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing local config: $Path" }
     $cfg = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
@@ -131,7 +137,7 @@ function Assert-PaperConfig([string]$Path) {
     if ($null -eq $cfg.server -or [string]$cfg.server.host -notin @('127.0.0.1', 'localhost')) {
         throw 'API server must bind to loopback only.'
     }
-    foreach ($section in @($cfg.exchanges, $cfg.exchange, $cfg.credentials)) {
+    foreach ($section in @((Get-OptionalProperty $cfg 'exchanges'), (Get-OptionalProperty $cfg 'exchange'), (Get-OptionalProperty $cfg 'credentials'))) {
         if ($null -ne $section) {
             foreach ($property in $section.PSObject.Properties) {
                 if ($property.Name -match 'api.?key|secret|passphrase|token' -and
