@@ -286,6 +286,8 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
         manifest_sha256 = Get-Sha256 $manifestPath; verified = $true }
 }
 $proc = $null
+$apiBaseUri = $null
+$apiToken = $null
 $script:ValidatedEvidenceRoot = $null
 try {
     if (-not $Host.UI -or -not $Host.UI.RawUI) { throw 'Interactive console required; unattended invocation is prohibited.' }
