@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import os
 import threading
+from pathlib import Path
 from typing import Any, Dict, List
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import ccxt
 
@@ -11,32 +12,62 @@ from .base import ExchangeClient
 
 
 def configure_ccxt_transport(client):
-    """Apply VST's explicit proxy without importing ambient process credentials."""
+    """Configure an explicit CCXT proxy and optional private CA without ambient env trust."""
     session = getattr(client, "session", None)
-    if session is not None and hasattr(session, "trust_env"):
-        session.trust_env = False
-    explicit_proxy = os.getenv("VST_CCXT_HTTPS_PROXY", "").strip()
-    if not explicit_proxy:
-        return client
-    try:
-        parsed_proxy = urlsplit(explicit_proxy)
-        valid_proxy = (
-            parsed_proxy.scheme in {"http", "https"}
-            and bool(parsed_proxy.hostname)
-            and parsed_proxy.username is None
-            and parsed_proxy.password is None
-            and not parsed_proxy.query
-            and not parsed_proxy.fragment
-        )
-    except ValueError:
-        valid_proxy = False
-    if not valid_proxy:
-        raise ValueError("VST_CCXT_HTTPS_PROXY must be an http(s) proxy URL without embedded credentials, query, or fragment")
-    if session is None or not isinstance(getattr(session, "proxies", None), dict):
-        raise RuntimeError("CCXT session does not expose an explicit proxy mapping")
-    session.proxies.update({"http": explicit_proxy, "https": explicit_proxy})
-    return client
+    if session is None or not hasattr(session, "trust_env"):
+        raise RuntimeError("CCXT requests session is unavailable for explicit transport configuration")
+    session.trust_env = False
 
+    explicit_proxy = os.getenv("VST_CCXT_HTTPS_PROXY", "").strip()
+    username = os.getenv("VST_CCXT_HTTPS_PROXY_USERNAME", "")
+    password = os.getenv("VST_CCXT_HTTPS_PROXY_PASSWORD", "")
+    if bool(username) != bool(password):
+        raise ValueError("proxy authentication requires both VST_CCXT_HTTPS_PROXY_USERNAME and VST_CCXT_HTTPS_PROXY_PASSWORD")
+    if explicit_proxy:
+        try:
+            parsed_proxy = urlsplit(explicit_proxy)
+            valid_proxy = (
+                parsed_proxy.scheme in {"http", "https"}
+                and bool(parsed_proxy.hostname)
+                and parsed_proxy.username is None
+                and parsed_proxy.password is None
+                and not parsed_proxy.query
+                and not parsed_proxy.fragment
+            )
+            if parsed_proxy.port is not None and not (1 <= parsed_proxy.port <= 65535):
+                valid_proxy = False
+        except ValueError:
+            valid_proxy = False
+        if not valid_proxy:
+            raise ValueError("VST_CCXT_HTTPS_PROXY must be a valid http(s) proxy URL without embedded credentials, query, or fragment")
+        if not isinstance(getattr(session, "proxies", None), dict):
+            raise RuntimeError("CCXT session does not expose an explicit proxy mapping")
+        proxy_url = explicit_proxy
+        if username:
+            authority = parsed_proxy.hostname
+            if ":" in authority and not authority.startswith("["):
+                authority = f"[{authority}]"
+            if parsed_proxy.port is not None:
+                authority = f"{authority}:{parsed_proxy.port}"
+            proxy_url = f"{parsed_proxy.scheme}://{quote(username, safe='')}:{quote(password, safe='')}@{authority}"
+        session.proxies.update({"http": proxy_url, "https": proxy_url})
+
+    ca_bundle = os.getenv("VST_CCXT_CA_BUNDLE", "").strip()
+    if ca_bundle:
+        ca_path = Path(ca_bundle).expanduser()
+        try:
+            resolved_ca = ca_path.resolve(strict=True)
+            if not resolved_ca.is_file():
+                raise ValueError("CA bundle path is not a regular file")
+            with resolved_ca.open("rb") as handle:
+                if not handle.read(1):
+                    raise ValueError("CA bundle file is empty")
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ValueError(f"VST_CCXT_CA_BUNDLE is not a readable CA bundle file ({type(exc).__name__})") from None
+        # requests verifies the exchange's TLS chain against this additional trust
+        # bundle. Verification remains enabled; no CERT_NONE or verify=False path.
+        session.verify = str(resolved_ca)
+    return client
 
 class CcxtExchangeClient(ExchangeClient):
     def __init__(
@@ -46,6 +77,8 @@ class CcxtExchangeClient(ExchangeClient):
         private_env: str,
         paper: bool = True,
         timeout_ms: int = 8000,
+        client=None,
+        client_lock=None,
     ):
         self.name = name
         self.paper = paper
@@ -58,8 +91,8 @@ class CcxtExchangeClient(ExchangeClient):
         }
         if key and private:
             params.update({"apiKey": key, "secret": private})
-        self.client = configure_ccxt_transport(exchange_cls(params))
-        self._public_market_lock = threading.Lock()
+        self.client = configure_ccxt_transport(client if client is not None else exchange_cls(params))
+        self._public_market_lock = client_lock if client_lock is not None else threading.Lock()
         self._public_markets_loaded = bool(getattr(self.client, "markets", None))
         # PAPER startup must remain deterministic and offline. Market metadata is loaded lazily
         # by real/data paths; never block the local control server on exchange discovery.
