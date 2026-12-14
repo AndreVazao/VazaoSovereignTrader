@@ -35,6 +35,10 @@ def _paper_engine(outcomes: dict[str, bool]):
         "okx": Venue("okx"),
     }
     engine._paper_active_exchange = engine.exchanges["binance"]
+    engine._paper_exchange_by_symbol = {
+        "BTC/USDT": engine.exchanges["binance"],
+        "ETH/USDT": engine.exchanges["binance"],
+    }
     engine.watchdog = WatchdogProbe(outcomes)
     engine.state = RuntimeState(status="RUNNING")
     engine.log = lambda *_args, **_kwargs: None
@@ -57,6 +61,8 @@ def test_paper_watchdog_degrades_around_binance_and_selects_healthy_public_venue
     assert engine.state.operational["paper_market_data"]["action"] == "CONTINUE_PAPER_HOLD"
     assert engine.state.operational["paper_market_data"]["unavailable_venues"] == ["binance"]
     assert engine._main_exchange().name == "bingx"
+    assert engine._paper_exchange_for_symbol("BTC/USDT").name == "bingx"
+    assert engine._paper_exchange_for_symbol("ETH/USDT").name == "bingx"
     assert engine.state.operational.get("safe_mode_latched", False) is False
 
 
