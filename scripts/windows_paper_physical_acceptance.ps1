@@ -478,19 +478,20 @@ catch {
     Write-Error ("Acceptance stopped fail-closed: " + $_.Exception.Message)
 }
 finally {
-    if (-not $script:OperatorApproved) { return }
-    $script:Evidence.finished_utc = [DateTime]::UtcNow.ToString('o')
-    $reportRoot = $script:ValidatedEvidenceRoot
-    if ([string]::IsNullOrWhiteSpace([string]$reportRoot)) {
-        $reportRoot = Join-Path $env:USERPROFILE 'Documents\VST-PAPER-Acceptance'
+    if ($script:OperatorApproved) {
+        $script:Evidence.finished_utc = [DateTime]::UtcNow.ToString('o')
+        $reportRoot = $script:ValidatedEvidenceRoot
+        if ([string]::IsNullOrWhiteSpace([string]$reportRoot)) {
+            $reportRoot = Join-Path $env:USERPROFILE 'Documents\VST-PAPER-Acceptance'
+        }
+        if (-not (Test-Path -LiteralPath $reportRoot)) {
+            New-Item -ItemType Directory -Force -Path $reportRoot | Out-Null
+        }
+        $report = Join-Path $reportRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.json')
+        $script:Evidence | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $report -Encoding UTF8
+        Write-Host ("Evidence: " + $report)
+        Write-Host ("RESULT: " + $script:Evidence.result)
     }
-    if (-not (Test-Path -LiteralPath $reportRoot)) {
-        New-Item -ItemType Directory -Force -Path $reportRoot | Out-Null
-    }
-    $report = Join-Path $reportRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.json')
-    $script:Evidence | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $report -Encoding UTF8
-    Write-Host ("Evidence: " + $report)
-    Write-Host ("RESULT: " + $script:Evidence.result)
 }
 if ($script:Evidence.result -ne 'PASS' -and $script:Evidence.result -ne 'PASS_WITH_REBOOT_CHECK_PENDING') { exit 1 }
  -and
