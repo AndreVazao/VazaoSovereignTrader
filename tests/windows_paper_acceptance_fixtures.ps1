@@ -40,6 +40,17 @@ try { Assert-NoCredentialValues $nestedCredential } catch { $credentialRejected 
 if (-not $credentialRejected) { throw 'Nested credential fixture was not rejected.' }
 $envReferences = '{"exchanges":{"binance":{"api_key_env":"BINANCE_KEY","private_env":"BINANCE_PRIVATE"}}}' | ConvertFrom-Json
 Assert-NoCredentialValues $envReferences
+foreach ($rawCredentialJson in @(
+    '{"private":"raw-private-material"}',
+    '{"key":"raw-key-material"}',
+    '{"private_key":"raw-private-key-material"}',
+    '{"credentials":{"signingKey":"raw-signing-key-material"}}'
+)) {
+    $rawCredential = $rawCredentialJson | ConvertFrom-Json
+    $rawCredentialRejected = $false
+    try { Assert-NoCredentialValues $rawCredential } catch { $rawCredentialRejected = $true }
+    if (-not $rawCredentialRejected) { throw "Raw private/key credential fixture was not rejected: $rawCredentialJson" }
+}
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('vst-fixture-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
