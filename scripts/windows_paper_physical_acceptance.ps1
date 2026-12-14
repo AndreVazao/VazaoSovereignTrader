@@ -203,7 +203,8 @@ function Test-MinimumPhysicalRam([int64]$RamBytes) {
     return ($RamBytes -ge 2560MB)
 }
 function Test-MinimumAvailableRam([int64]$AvailableRamBytes) {
-    return ($AvailableRamBytes -ge 2GB)
+    # Target Windows 10 PC has ~3 GiB physical RAM; 512 MiB idle headroom is a preflight floor.
+    return ($AvailableRamBytes -ge 512MB)
 }
 function Test-HealthLivenessPayload($Payload) {
     return ($null -ne $Payload -and $Payload.ok -eq $true -and
@@ -536,7 +537,7 @@ try {
     Add-Gate 'effective_learning_vault_backed_up' ($effectiveVault.StartsWith([IO.Path]::GetFullPath($pre.data_root).TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) 'Effective Learning Vault is inside the recursively inventoried and SHA-256-backed-up persistent data root; external overrides fail closed.'
     Add-Gate 'no_running_vst_processes' (@($pre.processes).Count -eq 0) 'Existing VST writers must be stopped before backup.'
     $availableRamBytes = [int64]$pre.hardware.available_ram_bytes
-    Add-Gate 'minimum_available_ram' (Test-MinimumAvailableRam $availableRamBytes) ("At least 2 GiB available RAM required before installation; measured bytes: " + $availableRamBytes)
+    Add-Gate 'minimum_available_ram' (Test-MinimumAvailableRam $availableRamBytes) ("At least 512 MiB available RAM required before installation; measured bytes: " + $availableRamBytes)
     $evidenceDriveRoot = [IO.Path]::GetPathRoot($evidenceFull)
     $evidenceDriveId = $evidenceDriveRoot.TrimEnd('\')
     $evidenceDisk = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $evidenceDriveId + "'")

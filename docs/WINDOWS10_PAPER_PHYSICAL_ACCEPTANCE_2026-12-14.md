@@ -99,7 +99,7 @@ Keep the first acceptance session bounded: 30 minutes initially, then extend onl
 
 ### Resource budget for ~3 GB RAM
 
-These are conservative acceptance ceilings, not claims about measured current performance:
+These are conservative acceptance ceilings, not claims about measured current performance. The pre-install available-RAM floor is 512 MiB; the session targets >=450 MiB and hard-fails below 300 MiB for 60 seconds:
 - VST total private bytes (engine plus its VST workers): target <= 700 MiB; hard FAIL at > 900 MiB sustained for 5 minutes.
 - System available physical RAM: keep >= 450 MiB; FAIL if below 300 MiB for 60 seconds or Windows begins paging heavily/unresponsive.
 - VST CPU: target <= 25% of total machine capacity averaged over 5 minutes; investigate > 40% for 5 minutes; FAIL > 70% for 60 seconds or material desktop starvation.
@@ -202,6 +202,6 @@ The supervisor's `market_data_service_health.json` timestamp must be newer than 
 
 
 ### Resource and install entry gates
-The controlled experiment may begin only after pre-install checks pass: Windows 10, at least 2.5 GiB physical RAM, at least 2 GiB available RAM, no existing VST processes/autostart, verified backup capacity and SHA-256 backup, supported Learning Vault path, exact installer provenance/hash, and separate interactive `INSTALL PAPER` confirmation. These gates authorize only the experiment; they do not authorize merge or operational release.
+The controlled experiment may begin only after pre-install checks pass: Windows 10, at least 2.5 GiB physical RAM, at least 512 MiB available RAM, no existing VST processes/autostart, verified backup capacity and SHA-256 backup, supported Learning Vault path, exact installer provenance/hash, and separate interactive `INSTALL PAPER` confirmation. These gates authorize only the experiment; they do not authorize merge or operational release.
 
 The installer is copied to a unique controlled evidence staging directory, re-hashed, marked read-only and held open with read sharing while the process is launched. The engine is not started until the post-install inventory confirms at least 2 GiB remains free on the system drive.

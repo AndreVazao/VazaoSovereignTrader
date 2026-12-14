@@ -15,7 +15,7 @@ if (Test-OperatorApproval 'approve paper install') { throw 'Case-insensitive ope
 if (-not (Test-MinimumPhysicalRam 2560MB) -or -not (Test-MinimumPhysicalRam 3GB) -or (Test-MinimumPhysicalRam (2560MB - 1))) {
     throw 'Physical RAM threshold fixture matrix failed.'
 }
-if (-not (Test-MinimumAvailableRam 2GB) -or (Test-MinimumAvailableRam (2GB - 1))) {
+if (-not (Test-MinimumAvailableRam 512MB) -or -not (Test-MinimumAvailableRam 2GB) -or (Test-MinimumAvailableRam (512MB - 1))) {
     throw 'Available RAM threshold fixture matrix failed.'
 }
 
