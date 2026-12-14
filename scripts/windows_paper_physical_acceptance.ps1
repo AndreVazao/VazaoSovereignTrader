@@ -323,6 +323,8 @@ try {
         @($post.startup.startup_files).Count -eq 0) 'No VST autostart artifacts.'
     Add-Gate 'no_auto_launch_after_install' (@($post.processes).Count -eq 0) 'Installer did not launch VST automatically.'
     $script:Evidence.post_install_inventory = $post
+    $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
+    Add-Gate 'stop_helper_available' (Test-Path -LiteralPath $stopScript -PathType Leaf) 'Packaged cooperative market-data stop helper is required for both stop cycles.'
     Assert-PortAvailable $apiPort
     $proc = Start-Process -FilePath $engine -WorkingDirectory $installRoot -PassThru
     $healthUri = "$apiBaseUri/health"
@@ -402,7 +404,6 @@ try {
         }
         $lastCpuByPid = $nextCpuByPid; $lastAt = $now
     }
-    $stopScript = Join-Path $installRoot 'scripts\stop_market_data_service.ps1'
     $script:Evidence.stop_api_requested = $false
     try { $script:Evidence.stop_api_requested = Invoke-AuthenticatedEngineStop $apiBaseUri $apiToken }
     catch { $script:Evidence.stop_api_error = $_.Exception.GetType().Name }
@@ -414,6 +415,7 @@ try {
         $closed = $proc.CloseMainWindow()
         if (-not $closed -or -not $proc.WaitForExit(30000)) { throw 'Engine did not stop cooperatively after authenticated API stop; no force-kill is permitted.' }
     }
+    Add-Gate 'authenticated_stop_api' ([bool]$script:Evidence.stop_api_requested) 'Authenticated POST /stop must confirm success.'
     $remainingAfterStop = @(Get-VstProcesses)
     Add-Gate 'graceful_stop' ($proc.HasExited -and $remainingAfterStop.Count -eq 0) 'Engine and all named VST worker processes exited after controlled session.'
     $sortedCadence = @($script:Evidence.cadence_intervals_seconds | Sort-Object)
@@ -457,6 +459,7 @@ try {
         $closed = $proc.CloseMainWindow()
         if (-not $closed -or -not $proc.WaitForExit(30000)) { throw 'Restarted engine did not stop cooperatively; no force-kill is permitted.' }
     }
+    Add-Gate 'restart_authenticated_stop_api' ([bool]$script:Evidence.restart_stop_api_requested) 'Authenticated POST /stop must confirm success after restart.'
     $remainingAfterRestart = @(Get-VstProcesses)
     Add-Gate 'restart_stop' ($proc.HasExited -and $remainingAfterRestart.Count -eq 0) 'Restarted engine and all named VST worker processes exited cooperatively.'
     $script:Evidence.reboot_check = 'NOT_PERFORMED_BY_AUTOMATION_NO_AUTOSTART; operator must reboot manually and verify no VST process starts.'
