@@ -854,6 +854,7 @@ try {
     $script:Evidence.result = 'PASS_WITH_REBOOT_CHECK_PENDING'
 }
 catch {
+    $originalFailureMessage = $_.Exception.Message
     try {
         if ($hostLaunchedByThisRun -or $marketDataSupervisorLaunchedByThisRun -or $script:MarketDataSupervisorLaunchedByThisRun) {
             if ($hostLaunchedByThisRun) { $script:Evidence.failure_cleanup_api_stop = [ordered]@{ confirmed = $false; error_type = 'not_attempted' } }
@@ -883,10 +884,12 @@ catch {
                 $script:Evidence.api_host_process = [ordered]@{ pid = [int]$proc.Id; state = if ($proc.HasExited) { 'EXITED_UNEXPECTEDLY' } else { 'RETAINED_FOR_LOCAL_CONTROL' }; termination = 'NOT_REQUESTED_NO_FORCE_KILL' }
             }
         }
-    } catch { }
-    $script:Evidence.failure = $_.Exception.Message
+    } catch {
+        $script:Evidence.failure_cleanup_error_type = $_.Exception.GetType().Name
+    }
+    $script:Evidence.failure = $originalFailureMessage
     $script:Evidence.result = 'FAIL'
-    Write-Error ("Acceptance stopped fail-closed: " + $_.Exception.Message)
+    Write-Error ("Acceptance stopped fail-closed: " + $originalFailureMessage)
 }
 finally {
     if ($script:OperatorApproved) {

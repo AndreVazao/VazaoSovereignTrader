@@ -388,3 +388,10 @@ def test_windows_paper_acceptance_preflight_ram_floor_matches_target_hardware():
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "return ($AvailableRamBytes -ge 512MB)" in script
     assert "At least 512 MiB available RAM required before installation" in script
+
+
+def test_windows_paper_acceptance_preserves_original_failure_during_cleanup():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$originalFailureMessage = $_.Exception.Message" in script
+    assert "$script:Evidence.failure = $originalFailureMessage" in script
+    assert "failure_cleanup_error_type" in script
