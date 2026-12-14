@@ -174,13 +174,19 @@ def test_real_ccxt_fetch_uses_custom_ca_for_controlled_https_server(monkeypatch,
 
     monkeypatch.setenv("VST_CCXT_CA_BUNDLE", str(cert_path))
     exchange = ccxt_module.ccxt.Exchange({"enableRateLimit": False})
-    exchange.urls["api"] = {
-        "public": f"https://127.0.0.1:{server.server_port}"
-    }
     configure_ccxt_transport(exchange)
 
     try:
-        result = exchange.fetch2("probe", "public", "GET")
+        # CCXT's real fetch() builds and sends the requests.Session call with
+        # verify=self.verify and validateServerSsl=True, reproducing the override.
+        response_text = exchange.fetch(
+            f"https://127.0.0.1:{server.server_port}/probe",
+            "GET",
+            {},
+            None,
+        )
+        import json
+        result = json.loads(response_text)
         assert result == {"ok": True, "transport": "controlled-https"}
         assert exchange.session.trust_env is False
         assert exchange.session.verify == str(cert_path.resolve())
