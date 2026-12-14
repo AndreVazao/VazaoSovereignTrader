@@ -251,6 +251,7 @@ function Save-VerifiedBackup($Inventory, [string]$Destination) {
         manifest_sha256 = Get-Sha256 $manifestPath; verified = $true }
 }
 $proc = $null
+$script:ValidatedEvidenceRoot = $null
 try {
     if (-not $Host.UI -or -not $Host.UI.RawUI) { throw 'Interactive console required; unattended invocation is prohibited.' }
     $approval = Read-Host 'Type exactly APPROVE PAPER INSTALL to inventory, back up and install this verified PAPER build'
@@ -272,6 +273,7 @@ try {
     }
     Add-Gate 'pinned_baseline_provenance' ($ExpectedBaselineSha.ToLowerInvariant() -eq $PinnedBaselineSha) 'Expected baseline SHA must match the verified main baseline.'
     Add-Gate 'pinned_installer_provenance' ($ExpectedInstallerSha256.ToUpperInvariant() -eq $PinnedInstallerSha256) 'Expected installer SHA-256 must match the CI-pinned installer.'
+    $script:ValidatedEvidenceRoot = $EvidenceRoot
     $pre = Get-Inventory
     $script:Evidence.pre_install_inventory = $pre
     Add-Gate 'pre_install_inventory' $true 'Read-only inventory captured; secrets are not exported.'
@@ -445,10 +447,14 @@ catch {
 }
 finally {
     $script:Evidence.finished_utc = [DateTime]::UtcNow.ToString('o')
-    if (-not (Test-Path -LiteralPath $EvidenceRoot)) {
-        New-Item -ItemType Directory -Force -Path $EvidenceRoot | Out-Null
+    $reportRoot = $script:ValidatedEvidenceRoot
+    if ([string]::IsNullOrWhiteSpace([string]$reportRoot)) {
+        $reportRoot = Join-Path $env:USERPROFILE 'Documents\VST-PAPER-Acceptance'
     }
-    $report = Join-Path $EvidenceRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.json')
+    if (-not (Test-Path -LiteralPath $reportRoot)) {
+        New-Item -ItemType Directory -Force -Path $reportRoot | Out-Null
+    }
+    $report = Join-Path $reportRoot ("paper-acceptance-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '.json')
     $script:Evidence | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $report -Encoding UTF8
     Write-Host ("Evidence: " + $report)
     Write-Host ("RESULT: " + $script:Evidence.result)
