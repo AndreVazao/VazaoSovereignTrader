@@ -180,7 +180,7 @@ def test_windows_paper_acceptance_recursively_rejects_nested_credentials_but_all
     script = ORCHESTRATOR.read_text(encoding="utf-8")
     assert "function Assert-NoCredentialValues" in script
     assert "Assert-NoCredentialValues $value $childPath" in script
-    assert "_env$" in script
+    assert "EndsWith('_env'" in script
     assert "Assert-NoCredentialValues $cfg" in script
 
 
