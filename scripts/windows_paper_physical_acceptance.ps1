@@ -190,6 +190,38 @@ function Get-OptionalProperty($Object, [string]$Name) {
     if ($null -eq $property) { return $null }
     return $property.Value
 }
+function Assert-PortAvailable([int]$Port) {
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
+    try { $listener.Start() }
+    catch { throw "Configured loopback port $Port is occupied; refusing engine launch." }
+    finally { if ($listener) { $listener.Stop() } }
+}
+function Write-BackupManifest([string]$Destination, [object[]]$Manifest) {
+    $manifestPath = Join-Path $Destination 'SHA256-MANIFEST.json'
+    if (@($Manifest).Count -eq 0) {
+        '[]' | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    } else {
+        ConvertTo-Json -InputObject @($Manifest) -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    }
+    return $manifestPath
+}
+function Get-CadenceAssessment([object[]]$Intervals, [DateTime]$SessionStartedUtc, [DateTime]$LastWriteUtc, [DateTime]$NowUtc, [int]$MaxAgeSeconds = 30, [int]$MinimumIntervals = 3) {
+    $valid = @($Intervals | Where-Object { [double]$_ -gt 0 })
+    $age = ($NowUtc - $LastWriteUtc).TotalSeconds
+    return [ordered]@{
+        passed = ($valid.Count -ge $MinimumIntervals -and $LastWriteUtc -ge $SessionStartedUtc -and $age -ge 0 -and $age -le $MaxAgeSeconds)
+        interval_count = $valid.Count
+        final_age_seconds = [Math]::Round($age, 3)
+        minimum_intervals = $MinimumIntervals
+        maximum_final_age_seconds = $MaxAgeSeconds
+    }
+}
+function Invoke-AuthenticatedEngineStop([string]$BaseUri, [string]$Token) {
+    if ([string]::IsNullOrWhiteSpace($Token)) { throw 'Local VST API token unavailable.' }
+    $response = Invoke-RestMethod -Method Post -Uri ($BaseUri.TrimEnd('/') + '/stop') -Headers @{ 'X-Token' = $Token } -TimeoutSec 10
+    if ($null -eq $response -or $response.ok -ne $true) { throw 'Authenticated /stop API did not confirm success.' }
+    return $true
+}
 function Assert-PaperConfig([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing local config: $Path" }
     $cfg = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
