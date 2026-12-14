@@ -491,16 +491,19 @@ This checkpoint supersedes Sections 9–14 for the repository baseline, active f
 - PR #619 is OPEN and Draft, based on the main SHA above. No merge is authorized.
 - Branch: `feat/windows-paper-physical-acceptance-checkpoint-2026-12-14`.
 - The PowerShell 5.1 orchestrator is an operator-driven install and measurement tool. It verifies baseline/installer provenance, inventories existing files and startup entries, creates a SHA-256 verified backup, enforces PAPER/observational-only/loopback configuration and rejects credential values.
-- Physical RAM minimum: 2.5 GiB. The separate 2 GiB free-space gate is disk space. During the bounded PAPER session, available RAM is sampled; the hard ceiling is below 300 MiB for six consecutive 10-second samples.
+- Physical RAM minimum: 2.5 GiB. A separate pre-install gate requires at least 2 GiB of available RAM. Historical target-PC measurements below 1 GiB mean this gate may block installation until the machine is sufficiently idle or its memory constraint is resolved. Backup-volume free space must cover all measured source bytes plus 2 GiB headroom. During the bounded PAPER session, available RAM is sampled; the hard ceiling is below 300 MiB for six consecutive 10-second samples.
 - **Engine and API host are different lifecycle objects.** `POST /stop` stops the engine and workers and returns the engine to OFF/STOPPED; it does not stop Flask's local API host. The correct restart is authenticated `POST /start` on that same host. The orchestrator must not wait for the host EXE to exit, call `CloseMainWindow`, or start a second host on the same port.
 - The expected final state after the second stop is engine OFF, zero active VST workers, and the local API host retained for local status/control. The owner performs the reboot check manually; no service, scheduled task, Startup entry, unattended restart or forced termination is permitted.
 - A PAPER engine restart can be blocked by a persisted financial safety latch; that is a valid fail-closed result, not a reason to clear the latch.
 
 ### CI and review status
-- Previous exact PR HEAD `327c7dccab3b3724843654217c1f96d5344ac646`: Python tests succeeded; Windows EXE job and PowerShell 5.1 fixtures succeeded; installer job was still running at the time of this checkpoint.
-- Snyk was successful on that head. Vercel is a deployment preview only and is not a code test.
-- The final API-host lifecycle correction and its fixtures must be validated on the new exact HEAD. Do not infer success from the previous head.
-- No independent review submission or inline review thread was recorded at the previous check. Keep PR #619 Draft pending final checks and review.
+- Exact code HEAD `50b1c6af9832c229c223a8caef5d8ca7d91cb5ae`:
+  - Python run [49287097584](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49287097584) — SUCCESS: 2,004 passed, 6 skipped, 101 subtests passed. The sixth skip is the Windows-only PowerShell fixture suite, which runs in the Windows workflow.
+  - Windows run [49287097500](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49287097500) — `build-exe` SUCCESS, including Windows PowerShell 5.1 parser and executable acceptance fixtures; `build-installer` was still running the upgrade-installer build at this checkpoint.
+  - EXE CI artifact ID `16750294194`; it is a CI ZIP artifact, not a signed release. Installer artifact is not yet available at this checkpoint.
+- `security/snyk`: SUCCESS on the exact code HEAD. Vercel's GitHub status remains failed by its daily deployment limit; a preview deployment was separately shown as Ready, but Vercel is not a code test.
+- CodeRabbit explicitly reports that Draft PRs are not automatically reviewed. Its walkthrough is not an independent code review; no formal review or inline review threads are recorded. Keep PR #619 Draft pending independent review and final checks.
+- The current Windows Installer job must complete successfully before treating the Windows workflow as green. The physical Windows 10 acceptance remains entirely unexecuted.
 
 ### Learning Vault and connectors
 - The Learning Vault backup utility uses SQLite Online Backup API, verifies integrity and required tables, publishes a SHA-256 manifest without overwriting an existing recovery point, and restores only to a new destination. Automated retention pruning remains disabled until a physical restore drill succeeds.
