@@ -170,11 +170,13 @@ function Test-HealthLivenessPayload($Payload) {
         [string]$Payload.mode -ceq 'PAPER')
 }
 function Test-HealthPayload($Payload) {
-    return (Test-HealthLivenessPayload $Payload -and $Payload.engine_running -eq $true)
+    if (-not (Test-HealthLivenessPayload $Payload)) { return $false }
+    return ($Payload.engine_running -eq $true)
 }
 function Test-EngineStoppedHealthPayload($Payload) {
-    return (Test-HealthLivenessPayload $Payload -and $Payload.engine_running -eq $false -and
-        [string]$Payload.engine_status -ceq 'OFF')
+    if (-not (Test-HealthLivenessPayload $Payload)) { return $false }
+    $engineStatus = [string]$Payload.engine_status
+    return ($Payload.engine_running -eq $false -and $engineStatus -ceq 'OFF')
 }
 function Assert-NoCredentialValues($Node, [string]$Path = 'root') {
     if ($null -eq $Node) { return }
