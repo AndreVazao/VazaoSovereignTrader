@@ -266,6 +266,30 @@ def create_app(engine: SovereignEngine, token_env: str = "VST_LOCAL_TOKEN") -> F
     def market_data_health():
         require_scope("read_private_state")
         radar_cfg = engine.config.get("radar", {})
+        collector = getattr(engine, "paper_collector", None)
+        if collector is not None:
+            try:
+                collector_state = collector.snapshot()
+            except Exception as exc:
+                collector_state = {"running": False, "snapshot_error": type(exc).__name__}
+            if collector_state.get("running"):
+                import time
+                return jsonify({
+                    "ok": True,
+                    "status": "RUNNING",
+                    "source": "engine.paper_collector",
+                    "timestamp_ms": time.time_ns() // 1_000_000,
+                    "health_age_ms": 0,
+                    "stale": False,
+                    "cycles": int(collector_state.get("cycles", 0) or 0),
+                    "errors": int(collector_state.get("errors", 0) or 0),
+                    "effective_interval_seconds": collector_state.get("effective_interval_seconds"),
+                    "progress": collector_state.get("progress", {}),
+                    "shutdown": collector_state.get("shutdown", {}),
+                    "market_data_collection": collector_state.get("market_data_collection", {}),
+                    "private_account_access": False,
+                    "order_authority": False,
+                })
         raw_dir = radar_cfg.get("data_dir", "PC_ENGINE/data/radar")
         health_path = resolve_config_path(raw_dir) / "market_data_health.json"
         if not health_path.exists():
@@ -593,6 +617,11 @@ def create_app(engine: SovereignEngine, token_env: str = "VST_LOCAL_TOKEN") -> F
             engine.refresh_shutdown_state()
         payload = engine.snapshot()
         payload["real_mode_guard"] = guard.snapshot()
+        # Keep the explicit PAPER market-data degradation/HOLD visible even
+        # after /stop, when the collector snapshot is no longer running.
+        operational = getattr(getattr(engine, "state", None), "operational", {})
+        paper_market_data = operational.get("paper_market_data", {}) if isinstance(operational, dict) else {}
+        payload["paper_market_data"] = dict(paper_market_data) if isinstance(paper_market_data, dict) else {}
         return jsonify(payload)
 
     @app.get("/observer/summary")
@@ -1025,8 +1054,12 @@ def create_app(engine: SovereignEngine, token_env: str = "VST_LOCAL_TOKEN") -> F
     def stop():
         require_scope("trade_paper")
         guard.disarm("engine stopped")
-        engine.stop()
-        return jsonify({"ok": True})
+        result = engine.stop()
+        return jsonify({"ok": True, **(result if isinstance(result, dict) else {
+            "status": engine.state.status,
+            "shutdown_state": "STOPPING" if engine._active_worker_names() else "STOPPED",
+            "active_workers": engine._active_worker_names(),
+        })})
 
     @app.post("/mode")
     def mode():

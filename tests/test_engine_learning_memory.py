@@ -12,6 +12,7 @@ def test_engine_wires_owner_private_durable_memory_to_autonomous_research(tmp_pa
     config_path = Path(__file__).resolve().parents[1] / "PC_ENGINE" / "config" / "config.example.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config["owner"]["id"] = "learning-memory-integration-test"
+    monkeypatch.setenv("VST_VAULT_PATH", str(tmp_path / "isolated-vault"))
     config["exchanges"] = {}
     config["shared_intelligence"]["sync_enabled"] = False
     monkeypatch.setattr(engine_module, "DATA_DIR", tmp_path / "runtime")
@@ -50,6 +51,7 @@ def test_engine_can_disable_durable_learning_memory(tmp_path, monkeypatch):
     config_path = Path(__file__).resolve().parents[1] / "PC_ENGINE" / "config" / "config.example.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config["owner"]["id"] = "learning-memory-disabled-test"
+    monkeypatch.setenv("VST_VAULT_PATH", str(tmp_path / "isolated-vault-disabled"))
     config["exchanges"] = {}
     config["shared_intelligence"]["sync_enabled"] = False
     config["learning_memory"] = {"enabled": False}

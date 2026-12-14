@@ -11,7 +11,7 @@ from typing import Dict
 from PC_ENGINE.core.config import DATA_DIR
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 JOURNAL_SCHEMA_VERSION = 1
 
 
@@ -62,6 +62,8 @@ class RecoveryManager:
         risk_state: Dict | None,
         generation: int,
         runtime_status: str = "OFF",
+        safe_mode_latched: bool | None = None,
+        safe_mode_reason: str = "",
     ) -> dict:
         payload = {
             "schema_version": SCHEMA_VERSION,
@@ -74,6 +76,8 @@ class RecoveryManager:
             "financial_account": dict(financial_account or {}),
             "risk_state": dict(risk_state or {}),
             "runtime_status": str(runtime_status or "OFF").upper(),
+            "safe_mode_latched": bool(str(runtime_status or "OFF").upper() == "SAFE_MODE") if safe_mode_latched is None else bool(safe_mode_latched),
+            "safe_mode_reason": str(safe_mode_reason or "")[:256],
         }
         payload["integrity_sha256"] = _digest(payload)
         return payload
@@ -259,6 +263,8 @@ class RecoveryManager:
         financial_account: Dict | None = None,
         risk_state: Dict | None = None,
         runtime_status: str = "OFF",
+        safe_mode_latched: bool | None = None,
+        safe_mode_reason: str = "",
     ) -> None:
         current, _ = self._read_valid(self.state_path)
         previous_generation = int((current or {}).get("generation", 0) or 0)
@@ -271,6 +277,8 @@ class RecoveryManager:
             risk_state,
             previous_generation + 1,
             runtime_status,
+            safe_mode_latched,
+            safe_mode_reason,
         )
         self._write_json_atomic(self.state_path, payload)
         # Keep the last known-good snapshot independently so a damaged primary can recover.
@@ -302,6 +310,8 @@ class RecoveryManager:
 
         state = {name: selected.get(name, {}) for name in self._empty_state()}
         state["runtime_status"] = str(selected.get("runtime_status", "OFF") or "OFF").upper()
+        state["safe_mode_latched"] = bool(selected.get("safe_mode_latched", state["runtime_status"] == "SAFE_MODE"))
+        state["safe_mode_reason"] = str(selected.get("safe_mode_reason", "") or "")
         state["recovery_source"] = recovery_source
         state["recovery_generation"] = int(selected.get("generation", 0) or 0)
         if recovery_error:

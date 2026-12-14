@@ -10,6 +10,8 @@ from typing import Any
 
 import ccxt
 
+from PC_ENGINE.exchanges.ccxt_client import configure_ccxt_transport
+
 from PC_ENGINE.market_events.jsonl_store import append_bounded_jsonl
 
 
@@ -108,17 +110,25 @@ class MarketRadar:
         for name in self.exchanges:
             try:
                 exchange_cls = getattr(ccxt, name)
-                self.clients[name] = exchange_cls({
+                client = exchange_cls({
                     "enableRateLimit": True,
                     "timeout": self.request_timeout_ms,
                 })
+                self.clients[name] = configure_ccxt_transport(client)
                 self.client_locks[name] = Lock()
                 # Do not perform network discovery during collector construction.
                 # CCXT lazily loads market metadata on the first public request;
                 # the configured timeout then bounds that work inside the worker,
                 # where cooperative shutdown can observe the stop event immediately
                 # after the in-flight request returns.
-            except Exception:
+            except Exception as exc:
+                metrics = self.per_venue_metrics.setdefault(
+                    name, {"attempts": 0, "successes": 0, "errors": 0, "quality_rejections": 0, "metadata_loads": 0, "metadata_errors": 0}
+                )
+                metrics["transport_error_type"] = type(exc).__name__
+                metrics["transport_error"] = "explicit public transport configuration rejected"
+                metrics["errors"] = int(metrics.get("errors", 0)) + 1
+                self.request_errors += 1
                 continue
 
     @staticmethod

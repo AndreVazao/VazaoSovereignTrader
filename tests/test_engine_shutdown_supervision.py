@@ -51,9 +51,14 @@ def test_stop_joins_engine_worker_and_reports_off_only_after_exit() -> None:
     )
     engine.thread.start()
 
-    engine.stop()
+    result = engine.stop()
 
     assert not engine.thread.is_alive()
+    assert result["status"] == "OFF"
+    assert result["shutdown_state"] == "STOPPED"
+    assert result["active_workers"] == []
+    assert result["elapsed_seconds"] >= 0
+    assert result["timeout_seconds"] == 0.5
     assert engine.state.status == "OFF"
     assert engine.state.operational["shutdown"]["state"] == "STOPPED"
     assert engine.state.operational["shutdown"]["active_workers"] == []
@@ -111,12 +116,39 @@ def test_close_keeps_learning_memory_open_until_all_workers_exit() -> None:
     assert engine.state.operational["learning_memory"]["state"] == "CLOSED"
 
 
-def test_stop_never_clears_safe_mode_latch() -> None:
+def test_stop_uses_one_global_timeout_budget_across_workers() -> None:
+    import time
+
+    engine = _engine(timeout=0.1)
+    release = threading.Event()
+    engine.thread = threading.Thread(target=lambda: release.wait(5), name="slow-engine", daemon=True)
+    engine.research_thread = threading.Thread(target=lambda: release.wait(5), name="slow-research", daemon=True)
+    engine.thread.start()
+    engine.research_thread.start()
+
+    started = time.monotonic()
+    engine.stop()
+    elapsed = time.monotonic() - started
+    assert elapsed < 0.25
+    assert engine.state.status == "STOPPING"
+    shutdown = engine.state.operational["shutdown"]
+    assert shutdown["timeout_seconds"] == 0.1
+    assert shutdown["budget_exhausted"] is True
+    assert shutdown["elapsed_seconds"] < 0.25
+    assert shutdown["active_workers"] == ["engine", "research"]
+
+    release.set()
+    engine.thread.join(timeout=1)
+    engine.research_thread.join(timeout=1)
+
+
+def test_stop_reports_off_but_preserves_safe_mode_latch() -> None:
     engine = _engine(timeout=0.05, status="SAFE_MODE")
 
     engine.stop()
 
-    assert engine.state.status == "SAFE_MODE"
+    assert engine.state.status == "OFF"
+    assert engine.state.operational["safe_mode_latched"] is True
     assert engine.state.operational["shutdown"]["state"] == "STOPPED"
 
 

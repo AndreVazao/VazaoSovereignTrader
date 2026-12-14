@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterable, List, Mapping, Sequence
 
 from PC_ENGINE.core.exchange_rules import ExchangeRulesEngine
+from PC_ENGINE.exchanges.ccxt_client import redact_transport_secrets
 
 
 @dataclass
@@ -13,6 +14,7 @@ class PreflightResult:
     ok: bool
     errors: List[str]
     warnings: List[str]
+    venue_health: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -175,6 +177,7 @@ class PreflightChecker:
     def run(self, exchanges: dict) -> PreflightResult:
         errors: List[str] = []
         warnings: List[str] = []
+        venue_health: dict[str, dict] = {}
 
         if not exchanges:
             errors.append("no exchange enabled")
@@ -187,23 +190,47 @@ class PreflightChecker:
         if not symbols:
             errors.append("no symbols configured")
 
+        usable_venues: list[str] = []
         for name, exchange in exchanges.items():
+            venue_errors: list[str] = []
             try:
                 exchange.fetch_balance()
             except Exception as exc:
+                message = f"balance check failed: {type(exc).__name__}: {redact_transport_secrets(exc)}"
                 if mode == "REAL":
-                    errors.append(f"{name}: balance check failed: {exc}")
+                    venue_errors.append(message)
                 else:
                     warnings.append(f"{name}: balance check unavailable in paper/public mode: {exc}")
 
+            checked_symbols = 0
             for symbol in symbols:
                 try:
                     ticker = exchange.fetch_ticker(symbol)
                     price = float(ticker.get("last") or 0)
                     if price <= 0:
-                        errors.append(f"{name}:{symbol}: invalid ticker price")
+                        raise ValueError("invalid ticker price")
                     self.rules.load_symbol_rules(exchange, symbol)
+                    checked_symbols += 1
                 except Exception as exc:
-                    errors.append(f"{name}:{symbol}: market/rules check failed: {exc}")
+                    venue_errors.append(f"{symbol}: market/rules check failed: {type(exc).__name__}: {redact_transport_secrets(exc)}")
 
-        return PreflightResult(ok=not errors, errors=errors, warnings=warnings)
+            usable = bool(symbols) and checked_symbols == len(symbols) and not venue_errors
+            venue_health[name] = {
+                "usable": usable,
+                "symbols_checked": checked_symbols,
+                "symbols_required": len(symbols),
+                "errors": list(venue_errors),
+            }
+            if usable:
+                usable_venues.append(name)
+            elif mode == "REAL":
+                errors.extend(f"{name}: {detail}" for detail in venue_errors)
+            else:
+                warnings.extend(f"{name}: {detail}" for detail in venue_errors)
+
+        if mode == "PAPER" and exchanges and symbols and not usable_venues:
+            errors.append("no configured exchange passed public market-data preflight")
+        if mode == "REAL" and exchanges and not usable_venues:
+            errors.append("no configured exchange passed required REAL preflight")
+
+        return PreflightResult(ok=not errors, errors=errors, warnings=warnings, venue_health=venue_health)

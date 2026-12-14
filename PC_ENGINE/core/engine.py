@@ -164,6 +164,9 @@ class SovereignEngine:
         self.opportunity = PaperOpportunityEngine(config.get("opportunity", {}))
         self.market_states = MarketStateStore(config.get("opportunity", {}).get("data_dir", "PC_ENGINE/data/radar"))
         self.exchanges = self._build_exchanges()
+        self._paper_public_exchange_adapters: dict[str, CcxtExchangeClient] = {}
+        self._paper_exchange_by_symbol: dict[str, CcxtExchangeClient] = {}
+        self._paper_active_exchange: CcxtExchangeClient | None = None
         self.paper_collector: PaperMarketCollector | None = None
         self.thread: Optional[threading.Thread] = None
         self.stop_event = threading.Event()
@@ -339,12 +342,12 @@ class SovereignEngine:
             # A sync worker failure is operational telemetry only; local trading remains independent.
             self.state.shared_intelligence.update({"state": "DEGRADED", "error": type(exc).__name__})
 
-    def _stop_shared_intelligence(self) -> None:
+    def _stop_shared_intelligence(self, timeout_seconds: float = 2.0) -> None:
         worker = self.shared_intelligence_worker
         if worker is None:
             return
-        worker.stop()
-        self.state.shared_intelligence.update({"state": "STOPPED", "bootstrap": bool(worker.bootstrap_done), "last_result": dict(worker.last_result)})
+        worker.stop(timeout_seconds=timeout_seconds)
+        self.state.shared_intelligence.update({"state": "STOPPED" if not (worker.thread and worker.thread.is_alive()) else "STOPPING", "bootstrap": bool(worker.bootstrap_done), "last_result": dict(worker.last_result)})
 
     @staticmethod
     def _startup_mode(configured_mode: str) -> str:
@@ -357,13 +360,22 @@ class SovereignEngine:
         for name, cfg in self.config.get("exchanges", {}).items():
             if not cfg.get("enabled", False):
                 continue
-            out[name] = CcxtExchangeClient(
-                name=name,
-                key_env=cfg.get("key_env", ""),
-                private_env=cfg.get("private_env", ""),
-                paper=self.paper,
-                timeout_ms=int(self.config.get("radar", {}).get("request_timeout_ms", 8000)),
-            )
+            try:
+                out[name] = CcxtExchangeClient(
+                    name=name,
+                    key_env=cfg.get("key_env", ""),
+                    private_env=cfg.get("private_env", ""),
+                    paper=self.paper,
+                    timeout_ms=int(self.config.get("radar", {}).get("request_timeout_ms", 8000)),
+                )
+            except Exception as exc:
+                # A bad optional PAPER transport must be reported, not abort API startup.
+                if hasattr(self, "state"):
+                    self.state.operational.setdefault("exchange_transport", {})[name] = {
+                        "state": "UNAVAILABLE",
+                        "error_type": type(exc).__name__,
+                        "reason": "explicit CCXT transport configuration rejected",
+                    }
         return out
 
     def _build_paper_collector(self) -> None:
@@ -393,6 +405,29 @@ class SovereignEngine:
             resource_manager=getattr(self, "adaptive_resource_manager", None),
         )
 
+        # Reuse the collector's public CCXT sessions for PAPER analysis. These
+        # adapters have paper=True, so even accidental order calls stay simulated.
+        self._paper_public_exchange_adapters = {}
+        self._paper_exchange_by_symbol = {}
+        radar = getattr(self.paper_collector, "radar", None)
+        for venue, client in dict(getattr(radar, "clients", {}) or {}).items():
+            try:
+                self._paper_public_exchange_adapters[str(venue)] = CcxtExchangeClient(
+                    name=str(venue),
+                    key_env="",
+                    private_env="",
+                    paper=True,
+                    timeout_ms=int(radar_cfg.get("request_timeout_ms", 8000)),
+                    client=client,
+                    client_lock=getattr(radar, "client_locks", {}).get(venue),
+                )
+            except Exception as exc:
+                self.state.operational.setdefault("exchange_transport", {})[str(venue)] = {
+                    "state": "UNAVAILABLE",
+                    "error_type": type(exc).__name__,
+                    "reason": "public PAPER adapter configuration rejected",
+                }
+
     def _refresh_public_connector_registry(self) -> None:
         """Bind read-only connector adapters to the collector's existing public clients."""
         radar = getattr(self.paper_collector, "radar", None) if self.paper_collector is not None else None
@@ -406,8 +441,15 @@ class SovereignEngine:
         self.connector_registry_ready = True
         self.state.operational["public_connectors"] = dict(status)
 
+    def _paper_exchange_for_symbol(self, symbol: str, fallback=None):
+        if str(getattr(self, "mode", "PAPER")).upper() == "PAPER":
+            selected = (getattr(self, "_paper_exchange_by_symbol", {}) or {}).get(str(symbol))
+            if selected is not None:
+                return selected
+        return fallback if fallback is not None else self._main_exchange()
+
     def _fetch_ohlcv_for_collector(self, symbol: str, timeframe: str, limit: int) -> list[list[float]]:
-        exchange = self._main_exchange()
+        exchange = self._paper_exchange_for_symbol(symbol)
         if exchange is None:
             return []
         collector = getattr(self, "paper_collector", None)
@@ -464,9 +506,16 @@ class SovereignEngine:
         intents = raw_state.get("execution_intents", {})
         financial_account = raw_state.get("financial_account", {})
         persisted_runtime_status = str(raw_state.get("runtime_status", "OFF") or "OFF").upper()
-        if persisted_runtime_status == "SAFE_MODE":
-            self._enter_safe_state("persisted_safe_mode")
+        persisted_safe_latch = bool(raw_state.get("safe_mode_latched", False)) or persisted_runtime_status == "SAFE_MODE"
+        persisted_safe_reason = str(raw_state.get("safe_mode_reason", "") or "")
+        if persisted_safe_latch:
+            self.state.operational["safe_mode_latched"] = True
+            self.state.operational["safe_mode_reason"] = persisted_safe_reason or "persisted_safe_mode"
             self.state.operational["persisted_safe_mode"] = True
+            # Legacy SAFE_MODE snapshots have no reason metadata. Preserve them
+            # fail-closed; only known PAPER data-only reasons may be migrated.
+            if persisted_runtime_status == "SAFE_MODE":
+                self.state.status = "SAFE_MODE"
         if isinstance(financial_account, dict):
             self.state.financial_account.update(financial_account)
         risk_state = raw_state.get("risk_state", {})
@@ -543,6 +592,8 @@ class SovereignEngine:
             self.state.financial_account,
             self.risk.snapshot_state(),
             self.state.status,
+            bool(self.state.operational.get("safe_mode_latched", self.state.status == "SAFE_MODE")),
+            str(self.state.operational.get("safe_mode_reason", "")),
         )
 
     def _record_financial_fill(self, side: str, symbol: str, qty: float, quote_notional: float, fee: float) -> None:
@@ -698,10 +749,14 @@ class SovereignEngine:
 
     def _enter_real_fail_safe(self, reason: str, data: dict | None = None) -> None:
         """Leave REAL immediately on a critical runtime condition."""
+        if not isinstance(getattr(self.state, "operational", None), dict):
+            self.state.operational = {}
         gate = getattr(self, "execution_gate", None)
         if gate is not None:
             gate.fail_safe(str(reason))
         if getattr(self, "mode", "PAPER") != "REAL":
+            self.state.operational["safe_mode_latched"] = True
+            self.state.operational["safe_mode_reason"] = str(reason)
             self.state.status = "SAFE_MODE"
             self.real_operational = False
             self._refresh_health_isolation()
@@ -721,6 +776,8 @@ class SovereignEngine:
                 self.paper_collector.start()
             except Exception:
                 pass
+        self.state.operational["safe_mode_latched"] = True
+        self.state.operational["safe_mode_reason"] = str(reason)
         self.state.status = "SAFE_MODE"
         payload = {"reason": reason}
         if data:
@@ -729,9 +786,13 @@ class SovereignEngine:
         self._refresh_health_isolation()
 
     def _enter_safe_state(self, reason: str, data: dict | None = None) -> None:
+        if not isinstance(getattr(self.state, "operational", None), dict):
+            self.state.operational = {}
         if getattr(self, "mode", "PAPER") == "REAL":
             self._enter_real_fail_safe(reason, data)
         else:
+            self.state.operational["safe_mode_latched"] = True
+            self.state.operational["safe_mode_reason"] = str(reason)
             self.state.status = "SAFE_MODE"
             self._refresh_health_isolation()
 
@@ -742,7 +803,7 @@ class SovereignEngine:
         if self.thread and self.thread.is_alive():
             self.pause(False)
             return
-        if self.state.status == "SAFE_MODE":
+        if self.state.status == "SAFE_MODE" or bool(self.state.operational.get("safe_mode_latched", False)):
             self.log("SAFE_MODE_START_BLOCKED", {"reason": "explicit_recovery_required"})
             # Preserve the most actionable blocker when recovery contains
             # unresolved financial side effects; never attempt recovery here.
@@ -754,8 +815,21 @@ class SovereignEngine:
             return
         preflight = self.run_preflight()
         if self.config.get("engine", {}).get("preflight_required", True) and not preflight["ok"]:
-            self._enter_safe_state("preflight_failed", preflight)
-            self.log("PREFLIGHT_BLOCKED_START", preflight)
+            if self.mode == "PAPER":
+                # Missing public market data is an operational HOLD, not a
+                # financial safety event. Do not persist a financial latch.
+                self.state.operational["paper_market_data"] = {
+                    "state": "UNAVAILABLE",
+                    "action": "HOLD_NO_PUBLIC_DATA",
+                    "preflight": preflight,
+                    "private_account_access": False,
+                    "order_authority": False,
+                }
+                self.state.status = "OFF"
+                self.log("PAPER_START_HELD_NO_PUBLIC_DATA", preflight)
+            else:
+                self._enter_safe_state("preflight_failed", preflight)
+                self.log("PREFLIGHT_BLOCKED_START", preflight)
             return
         if self.state.execution_intents:
             # Recovery is a mandatory dependency for unresolved execution intents.
@@ -821,7 +895,7 @@ class SovereignEngine:
         engine generates those facts itself immediately before the transition.
         REAL recovery additionally requires a fresh REAL authorization window.
         """
-        if self.state.status != "SAFE_MODE":
+        if self.state.status != "SAFE_MODE" and not bool(self.state.operational.get("safe_mode_latched", False)):
             return {"ok": False, "status": self.state.status, "reason": "not_in_safe_mode"}
 
         recovery_cfg = self.config.get("safe_mode_recovery", {})
@@ -952,6 +1026,8 @@ class SovereignEngine:
 
         with self.lock:
             self.state.status = "OFF"
+            self.state.operational["safe_mode_latched"] = False
+            self.state.operational["safe_mode_reason"] = ""
             self.state.operational["safe_mode_recovered"] = True
             self.state.operational["safe_mode_recovery_evidence"] = evidence
         self._persist_recovery()
@@ -966,15 +1042,100 @@ class SovereignEngine:
         runtime_config["mode"] = self.mode
         checker = PreflightChecker(runtime_config, self.rules)
         result = checker.run(self.exchanges)
-        payload = {"ok": result.ok, "errors": result.errors, "warnings": result.warnings}
+        payload = {
+            "ok": result.ok,
+            "errors": list(result.errors),
+            "warnings": list(result.warnings),
+            "venue_health": dict(getattr(result, "venue_health", {}) or {}),
+        }
+        if self.mode == "PAPER":
+            self._paper_active_exchange = next((
+                self.exchanges[name] for name, health in payload["venue_health"].items()
+                if health.get("usable") and name in self.exchanges
+            ), None)
+            self._paper_exchange_by_symbol = (
+                {str(symbol): self._paper_active_exchange for symbol in self.config.get("symbols", [])}
+                if self._paper_active_exchange is not None else {}
+            )
+
+        # PAPER public-data venues are independent. A failed configured exchange
+        # must not suppress healthy venues owned by the observational Radar.
+        # Probe only when the configured exchange preflight has no usable venue;
+        # REAL mode retains the original strict preflight contract.
+        if (
+            self.mode == "PAPER"
+            and not payload["ok"]
+            and bool(self.config.get("symbols"))
+            and getattr(self, "paper_collector", None) is not None
+        ):
+            try:
+                collector = self.paper_collector
+                probe = getattr(collector, "preflight_public_venues", None)
+                if callable(probe):
+                    snapshots, metrics = probe()
+                else:
+                    radar = collector.radar
+                    snapshots, _ = radar.snapshot(stop_event=threading.Event())
+                    metrics = radar.collection_metrics() if callable(getattr(radar, "collection_metrics", None)) else {}
+                usable_statuses = {"usable_for_descriptive_analysis_only", "usable"}
+                adapters = dict(getattr(self, "_paper_public_exchange_adapters", {}) or {})
+                healthy_by_symbol: dict[str, set[str]] = {}
+                for snapshot in snapshots:
+                    venue = str(snapshot.exchange)
+                    symbol = str(snapshot.symbol)
+                    if getattr(snapshot, "observation_status", "usable") not in usable_statuses:
+                        continue
+                    if adapters and venue not in adapters:
+                        continue
+                    healthy_by_symbol.setdefault(symbol, set()).add(venue)
+                healthy_venues = sorted({venue for venues in healthy_by_symbol.values() for venue in venues})
+                self._paper_exchange_by_symbol = {}
+                for symbol, venues in healthy_by_symbol.items():
+                    selected_venue = next((name for name in sorted(venues) if name in adapters), None)
+                    if selected_venue is not None:
+                        self._paper_exchange_by_symbol[symbol] = adapters[selected_venue]
+                uncovered_symbols = [
+                    str(symbol) for symbol in self.config.get("symbols", [])
+                    if str(symbol) not in self._paper_exchange_by_symbol
+                ]
+                radar_cfg = dict(self.config.get("radar", {}))
+                required_venues = max(1, min(10, int(radar_cfg.get("min_healthy_venues", 1))))
+                first_symbol = str((self.config.get("symbols") or [""])[0])
+                self._paper_active_exchange = self._paper_exchange_by_symbol.get(first_symbol, self._paper_active_exchange)
+                payload["paper_public_data"] = {
+                    "source": "paper_market_collector_radar",
+                    "healthy_venues": healthy_venues,
+                    "healthy_by_symbol": {symbol: sorted(venues) for symbol, venues in healthy_by_symbol.items()},
+                    "uncovered_symbols": uncovered_symbols,
+                    "required_venues": required_venues,
+                    "venue_metrics": metrics.get("venues", {}) if isinstance(metrics, dict) else {},
+                    "private_account_access": False,
+                    "order_authority": False,
+                }
+                if len(healthy_venues) >= required_venues and not uncovered_symbols:
+                    payload["warnings"].extend(payload["errors"])
+                    payload["warnings"].append(
+                        "configured exchange preflight degraded; PAPER continues using healthy public Radar venues"
+                    )
+                    payload["errors"] = []
+                    payload["ok"] = True
+                else:
+                    payload["errors"].append(
+                        f"insufficient healthy PAPER public venues: {len(healthy_venues)} available, {required_venues} required; uncovered symbols: {uncovered_symbols}"
+                    )
+            except Exception as exc:
+                payload["errors"].append(
+                    f"PAPER public Radar preflight failed: {type(exc).__name__}: {exc}"
+                )
+
         with self.lock:
             self.state.preflight = payload
-        self.preflight_done = result.ok
+        self.preflight_done = bool(payload["ok"])
         self.log("PREFLIGHT_DONE", payload)
         return payload
 
     def pause(self, paused: bool = True) -> bool:
-        if not paused and self.state.status == "SAFE_MODE":
+        if not paused and (self.state.status == "SAFE_MODE" or bool(self.state.operational.get("safe_mode_latched", False))):
             self.log("SAFE_MODE_RESUME_BLOCKED", {"reason": "explicit_recovery_required"})
             return False
         with self.lock:
@@ -1050,32 +1211,54 @@ class SovereignEngine:
         self.log("ENGINE_SHUTDOWN_COMPLETED", {"active_workers": []})
         return {"status": "OFF", "active_workers": []}
 
-    def stop(self) -> None:
-        """Request shutdown and report STOPPING until every producer has exited."""
+    def stop(self) -> dict:
+        """Request shutdown under one global join budget; never terminate producers."""
+        timeout = self._shutdown_timeout()
+        started_monotonic = time.monotonic()
+        deadline_monotonic = started_monotonic + timeout
+        requested_at = time.time()
+
+        def remaining_seconds() -> float:
+            return max(0.0, deadline_monotonic - time.monotonic())
+
+        # Signal every producer before waiting for any one of them.
         self.stop_event.set()
         self.research_stop_event.set()
-        self._stop_shared_intelligence()
-        if self.paper_collector is not None:
+        collector = self.paper_collector
+        if collector is not None:
             self.connector_registry_ready = False
-            self.paper_collector.stop()
+            collector.stop_event.set()
+        shared_worker = self.shared_intelligence_worker
+        if shared_worker is not None:
+            shared_worker.stop_event.set()
+
+        if collector is not None:
+            collector.stop(timeout_seconds=remaining_seconds())
+        self._stop_shared_intelligence(timeout_seconds=remaining_seconds())
 
         current = threading.current_thread()
-        timeout = self._shutdown_timeout()
         for worker in (self.thread, self.research_thread):
             if worker is not None and worker.is_alive() and worker is not current:
-                worker.join(timeout=timeout)
+                worker.join(timeout=remaining_seconds())
 
         active = self._active_worker_names()
+        elapsed = max(0.0, time.monotonic() - started_monotonic)
+        budget_exhausted = bool(active and remaining_seconds() <= 0.0)
         with self.lock:
-            # Stopping workers is allowed from SAFE_MODE, but stopping must never
-            # clear the safety latch. Only recover_from_safe_mode() may exit it.
-            if self.state.status != "SAFE_MODE":
-                self.state.status = "STOPPING" if active else "OFF"
-            self.state.paper_collector = self.paper_collector.snapshot() if self.paper_collector else {"running": False}
+            # Runtime lifecycle and the financial safety latch are separate.
+            # OFF means workers are stopped; a persisted latch still blocks restart.
+            if self.state.status == "SAFE_MODE":
+                self.state.operational["safe_mode_latched"] = True
+                self.state.operational.setdefault("safe_mode_reason", "safe_mode_before_stop")
+            self.state.status = "STOPPING" if active else "OFF"
+            self.state.paper_collector = collector.snapshot() if collector else {"running": False}
             self.state.operational["shutdown"] = {
                 "state": "STOPPING" if active else "STOPPED",
                 "active_workers": active,
                 "timeout_seconds": timeout,
+                "requested_at": requested_at,
+                "elapsed_seconds": round(elapsed, 3),
+                "budget_exhausted": budget_exhausted,
                 "checked_at": time.time(),
             }
         self._publish_observer_snapshot()
@@ -1083,7 +1266,19 @@ class SovereignEngine:
         self.log("ENGINE_STOPPING" if active else "ENGINE_STOPPED", {
             "active_workers": active,
             "timeout_seconds": timeout,
+            "elapsed_seconds": round(elapsed, 3),
+            "budget_exhausted": budget_exhausted,
         })
+        return {
+            "status": self.state.status,
+            "shutdown_state": "STOPPING" if active else "STOPPED",
+            "elapsed_seconds": round(elapsed, 3),
+            "timeout_seconds": timeout,
+            "budget_exhausted": budget_exhausted,
+            "active_workers": list(active),
+            "safe_mode_latched": bool(self.state.operational.get("safe_mode_latched", False)),
+            "paper_market_data": dict(self.state.operational.get("paper_market_data", {})),
+        }
 
     def close(self) -> bool:
         """Terminal shutdown; keep durable stores open while any producer remains alive."""
@@ -1199,7 +1394,21 @@ class SovereignEngine:
                 data["shared_intelligence"] = {**self.state.shared_intelligence, "bootstrap": bool(self.shared_intelligence_worker.bootstrap_done), "last_result": dict(self.shared_intelligence_worker.last_result)}
             return data
 
+    def _paper_exchange_candidates(self) -> list[CcxtExchangeClient]:
+        candidates: dict[str, CcxtExchangeClient] = {}
+        for name, exchange in (getattr(self, "exchanges", {}) or {}).items():
+            candidates[str(name)] = exchange
+        for name, exchange in (getattr(self, "_paper_public_exchange_adapters", {}) or {}).items():
+            candidates.setdefault(str(name), exchange)
+        return list(candidates.values())
+
     def _main_exchange(self) -> CcxtExchangeClient | None:
+        if str(getattr(self, "mode", "PAPER")).upper() == "PAPER":
+            active = getattr(self, "_paper_active_exchange", None)
+            if active is not None:
+                return active
+            candidates = self._paper_exchange_candidates()
+            return candidates[0] if candidates else None
         exchanges = getattr(self, "exchanges", {}) or {}
         return next(iter(exchanges.values()), None)
 
@@ -1282,18 +1491,27 @@ class SovereignEngine:
         """
         signals: list[HealthSignal] = []
         status = str(getattr(self.state, "status", "OFF")).upper()
-        if status in {"SAFE_MODE", "KILL_SWITCH", "STOPPING"}:
+        if status in {"SAFE_MODE", "KILL_SWITCH", "STOPPING"} or bool(
+            getattr(self.state, "operational", {}).get("safe_mode_latched", False)
+        ):
             signals.append(HealthSignal(
-                f"runtime_{status.lower()}", Severity.CRITICAL,
-                "Runtime safety state blocks new entries",
+                "financial_safe_mode_latched" if bool(getattr(self.state, "operational", {}).get("safe_mode_latched", False)) else f"runtime_{status.lower()}",
+                Severity.CRITICAL,
+                "Financial safety latch blocks restart and new entries",
             ))
 
         watchdog = getattr(self.state, "watchdog", {}) or {}
         if isinstance(watchdog, dict) and watchdog.get("ok") is False:
-            signals.append(HealthSignal(
-                "watchdog_check_failed", Severity.CRITICAL,
-                "Connectivity watchdog has a failed latest check",
-            ))
+            if str(getattr(self, "mode", "PAPER")).upper() == "REAL":
+                signals.append(HealthSignal(
+                    "watchdog_check_failed", Severity.CRITICAL,
+                    "Connectivity watchdog has a failed latest check",
+                ))
+            else:
+                signals.append(HealthSignal(
+                    "watchdog_check_failed", Severity.CRITICAL,
+                    "PAPER is holding because no public venue is currently healthy",
+                ))
 
         config = getattr(self, "config", {}) or {}
         learning_cfg = dict(config.get("learning_memory", {}))
@@ -1331,8 +1549,88 @@ class SovereignEngine:
 
     def _watchdog_gate(self, exchange: CcxtExchangeClient) -> bool:
         self.cycle_count += 1
-        interval = int(self.config.get("watchdog", {}).get("internet_check_interval_cycles", 3))
-        if self.config.get("watchdog", {}).get("enabled", True) and self.cycle_count % max(1, interval) == 0:
+        watchdog_cfg = dict(self.config.get("watchdog", {}))
+        if not bool(watchdog_cfg.get("enabled", True)):
+            return True
+        interval = max(1, int(watchdog_cfg.get("internet_check_interval_cycles", 3)))
+        due = self.cycle_count % interval == 0
+        if self.mode == "PAPER":
+            # PAPER connectivity is a public-data quality signal, never a financial
+            # safety latch. Probe every independent public venue on schedule and
+            # continue through a healthy venue when the configured primary is down.
+            if not due and getattr(self, "_paper_active_exchange", None) is not None:
+                return True
+            symbol = str((self.config.get("symbols") or [""])[0])
+            healthy = []
+            unavailable = []
+            for candidate in self._paper_exchange_candidates():
+                venue = str(getattr(candidate, "name", "unknown"))
+                status = self.watchdog.check_exchange(candidate, symbol)
+                (healthy if status.ok else unavailable).append(venue)
+            selected = next((
+                candidate for candidate in self._paper_exchange_candidates()
+                if str(getattr(candidate, "name", "")) in healthy
+                and candidate is getattr(self, "_paper_active_exchange", None)
+            ), None)
+            if selected is None and healthy:
+                selected = next(
+                    candidate for candidate in self._paper_exchange_candidates()
+                    if str(getattr(candidate, "name", "")) == healthy[0]
+                )
+            self._paper_active_exchange = selected
+            if selected is not None:
+                # If a previously selected venue has degraded since preflight,
+                # move its symbol routes to a venue that passed this live probe.
+                for configured_symbol in self.config.get("symbols", []):
+                    current_route = (getattr(self, "_paper_exchange_by_symbol", {}) or {}).get(str(configured_symbol))
+                    if current_route is None or str(getattr(current_route, "name", "")) not in healthy:
+                        self._paper_exchange_by_symbol[str(configured_symbol)] = selected
+            now = int(time.time())
+            if healthy:
+                degraded = bool(unavailable)
+                self.state.watchdog = {
+                    "ok": True,
+                    "reason": "paper_public_data_degraded" if degraded else "paper_public_data_healthy",
+                    "checked_ts": now,
+                    "active_venue": str(getattr(selected, "name", "")),
+                    "healthy_venues": healthy,
+                    "unavailable_venues": unavailable,
+                    "trading_impact": "PAPER_ONLY",
+                }
+                self.state.operational["paper_market_data"] = {
+                    "state": "DEGRADED" if degraded else "HEALTHY",
+                    "action": "CONTINUE_PAPER_HOLD",
+                    "active_venue": str(getattr(selected, "name", "")),
+                    "healthy_venues": healthy,
+                    "unavailable_venues": unavailable,
+                    "private_account_access": False,
+                    "order_authority": False,
+                    "checked_at": now,
+                }
+                if degraded:
+                    self.log("WATCHDOG_PAPER_DEGRADED_CONTINUE", dict(self.state.watchdog))
+                return True
+            self.state.watchdog = {
+                "ok": False,
+                "reason": "no_healthy_public_paper_venue",
+                "checked_ts": now,
+                "healthy_venues": [],
+                "unavailable_venues": unavailable,
+                "trading_impact": "HOLD",
+            }
+            self.state.operational["paper_market_data"] = {
+                "state": "UNAVAILABLE",
+                "action": "HOLD_NO_PUBLIC_DATA",
+                "healthy_venues": [],
+                "unavailable_venues": unavailable,
+                "private_account_access": False,
+                "order_authority": False,
+                "checked_at": now,
+            }
+            self.log("WATCHDOG_PAPER_DATA_HOLD", dict(self.state.watchdog))
+            return False
+
+        if due:
             status = self.watchdog.check_internet()
             self.state.watchdog = asdict(status)
             if not status.ok:
@@ -2239,6 +2537,12 @@ class SovereignEngine:
                     metrics.record_ns("observer_lock_wait", acquired_ns - wait_started_ns)
                     metrics.record_ns("observer_lock_hold", released_ns - acquired_ns)
 
+    def _paper_degraded_entry_hold(self) -> bool:
+        if str(getattr(self, "mode", "PAPER")).upper() != "PAPER":
+            return False
+        market_data = dict(getattr(self.state, "operational", {}).get("paper_market_data", {}) or {})
+        return market_data.get("state") == "DEGRADED" and market_data.get("action") == "CONTINUE_PAPER_HOLD"
+
     def cycle(self) -> None:
         """Run one cycle and publish observer state after all cycle paths return."""
         started_ns = time.perf_counter_ns()
@@ -2295,8 +2599,9 @@ class SovereignEngine:
         spreads: dict[str, float] = {}
         for symbol in self.config["symbols"]:
             try:
-                ohlcv = exchange.fetch_ohlcv(symbol, self.config["strategy"]["timeframe"], int(self.config["strategy"]["candles_limit"]))
-                spread_pct = exchange.fetch_spread_pct(symbol)
+                symbol_exchange = self._paper_exchange_for_symbol(symbol, exchange)
+                ohlcv = symbol_exchange.fetch_ohlcv(symbol, self.config["strategy"]["timeframe"], int(self.config["strategy"]["candles_limit"]))
+                spread_pct = symbol_exchange.fetch_spread_pct(symbol)
                 spreads[symbol] = spread_pct
                 signal = self.strategy.analyse(symbol, ohlcv, spread_pct)
                 signals[symbol] = signal
@@ -2335,12 +2640,13 @@ class SovereignEngine:
             }
 
         for symbol, position in list(self.state.open_positions.items()):
-            ticker = exchange.fetch_ticker(symbol)
+            position_exchange = self._paper_exchange_for_symbol(symbol, exchange)
+            ticker = position_exchange.fetch_ticker(symbol)
             price = float(ticker.get("last") or 0.0)
             signal = signals.get(symbol)
             if price <= position.stop or price >= position.take_profit or (signal and signal.action == "SELL"):
                 self._close_position(
-                    exchange, position, price, signal.reason if signal else "stop/take-profit",
+                    position_exchange, position, price, signal.reason if signal else "stop/take-profit",
                     spreads.get(symbol, 0.0),
                     execution_checks={
                         "opportunity_ok": bool(price <= position.stop or price >= position.take_profit or (signal and signal.action == "SELL")),
@@ -2349,6 +2655,10 @@ class SovereignEngine:
                         "stale_ok": self._ticker_is_fresh(ticker),
                     },
                 )
+
+        if self._paper_degraded_entry_hold():
+            self.log("PAPER_DEGRADED_HOLD_NEW_ENTRIES", dict(self.state.operational.get("paper_market_data", {})))
+            return
 
         for decision in allocations:
             if not bool(self.state.health_isolation.get("allow_new_tasks", True)):
@@ -2369,7 +2679,8 @@ class SovereignEngine:
             signal = signals.get(symbol)
             if not signal or signal.action != "BUY":
                 continue
-            ticker = exchange.fetch_ticker(symbol)
+            symbol_exchange = self._paper_exchange_for_symbol(symbol, exchange)
+            ticker = symbol_exchange.fetch_ticker(symbol)
             price = float(ticker.get("last") or 0.0)
             if price <= 0:
                 continue
@@ -2421,7 +2732,7 @@ class SovereignEngine:
 
             qty = notional / price
             self._open_position(
-                exchange, symbol, price, qty, signal.stop_pct, signal.take_profit_pct,
+                symbol_exchange, symbol, price, qty, signal.stop_pct, signal.take_profit_pct,
                 signal.reason, spreads.get(symbol, 0.0),
                 execution_checks={
                     "opportunity_ok": signal.action == "BUY" and scores.get(symbol, 0.0) > 0,

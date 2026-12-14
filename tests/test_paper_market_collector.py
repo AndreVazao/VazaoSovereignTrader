@@ -477,3 +477,46 @@ def test_collector_snapshot_exposes_active_stage_and_shutdown_progress(tmp_path:
     final = collector.snapshot()
     assert final["shutdown"]["worker_alive"] is False
     assert final["progress"]["stage"] == "idle"
+
+
+
+def test_preflight_probe_ignores_stale_stop_event_and_closes_temporary_radar(monkeypatch, tmp_path):
+    import threading
+    from types import SimpleNamespace
+    import PC_ENGINE.services.paper_market_collector as collector_module
+
+    captured = {}
+
+    class ProbeRadar:
+        def __init__(self, **kwargs):
+            captured["stop_event"] = kwargs["stop_event"]
+            captured["closed"] = False
+
+        def snapshot(self, stop_event=None):
+            assert stop_event is captured["stop_event"]
+            assert not stop_event.is_set()
+            return ([SimpleNamespace(exchange="okx", observation_status="usable_for_descriptive_analysis_only")], [])
+
+        def collection_metrics(self):
+            return {"venues": {"okx": {"successes": 1}}}
+
+        def close(self):
+            captured["closed"] = True
+
+    monkeypatch.setattr(collector_module, "MarketRadar", ProbeRadar)
+    collector = object.__new__(PaperMarketCollector)
+    collector._radar_closed = True
+    collector.polling_exchanges = ["okx"]
+    collector.symbols = ["BTC/USDT"]
+    collector.data_dir = tmp_path
+    collector.request_timeout_ms = 1000
+    collector.stop_event = threading.Event()
+    collector.stop_event.set()
+
+    snapshots, metrics = collector.preflight_public_venues()
+
+    assert snapshots[0].exchange == "okx"
+    assert metrics["venues"]["okx"]["successes"] == 1
+    assert captured["stop_event"] is not collector.stop_event
+    assert captured["closed"] is True
+    assert collector._radar_closed is True

@@ -211,8 +211,10 @@ def test_safe_mode_stop_does_not_clear_safety_latch(tmp_path, monkeypatch):
 
     engine.stop()
 
-    assert engine.state.status == "SAFE_MODE"
-    assert engine.recovery.load_state()["runtime_status"] == "SAFE_MODE"
+    assert engine.state.status == "OFF"
+    persisted = engine.recovery.load_state()
+    assert persisted["runtime_status"] == "OFF"
+    assert persisted["safe_mode_latched"] is True
 
 
 def _minimal_recovery_engine(mode="PAPER", readiness=None):
