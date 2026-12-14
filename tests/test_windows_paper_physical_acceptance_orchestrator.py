@@ -154,3 +154,11 @@ def test_windows_paper_acceptance_verifies_existing_persistent_data_and_config_s
     assert "existing_user_data_preserved" in script
     assert "Installer removed existing user data/config file" in script
     assert "Installer modified existing user data/config file" in script
+
+
+def test_windows_paper_acceptance_rejected_evidence_path_never_gets_written_to():
+    script = ORCHESTRATOR.read_text(encoding="utf-8")
+    assert "$script:ValidatedEvidenceRoot = $null" in script
+    assert "$script:ValidatedEvidenceRoot = $EvidenceRoot" in script
+    assert "$reportRoot = Join-Path $env:USERPROFILE 'Documents\\VST-PAPER-Acceptance'" in script
+    assert "Join-Path $reportRoot" in script
