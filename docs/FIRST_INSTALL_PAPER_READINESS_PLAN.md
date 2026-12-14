@@ -497,12 +497,14 @@ This checkpoint supersedes Sections 9–14 for the repository baseline, active f
 - A PAPER engine restart can be blocked by a persisted financial safety latch; that is a valid fail-closed result, not a reason to clear the latch.
 
 ### CI and review status
-- Code-bearing HEAD `1c61c84b8e89c20caa77da9de186c2941f17f590` (this documentation synchronization is a docs-only descendant):
-  - Python run [49296727087](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49296727087) — SUCCESS: 2,018 passed, 6 intentional platform/job skips, 101 subtests passed.
-  - Windows run [49296727150](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49296727150) — pending at this checkpoint; PowerShell 5.1 parse, executable acceptance fixtures, DPAPI, constrained-memory PAPER policy, connector worker OS resource boundaries and adaptive resource sampling have passed. EXE smoke/package and installer lifecycle remain to finish.
-  - The earlier successful Windows EXE ZIP artifact from run [49295980025](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49295980025) was artifact ID `16755841658`, SHA-256 `d8f8caec6bfcff529ae98a888f9e3bebc649c574ca42e3f81d26a019b9111316`. It is a CI ZIP artifact, not a signed release; that run's installer job was cancelled by the subsequent code update.
-- `security/snyk`: SUCCESS on code HEAD `1c61c84b`. Vercel's status is a deployment-rate-limit failure and is not a code test.
-- CodeRabbit follow-up accepted the 512 MiB target-hardware preflight adjustment and identified stale documentation wording; the RAM/disk checkpoints are now synchronized. The earlier review findings were audited and remediated. No human approval has been submitted. Keep PR #619 Draft.
+- Code-bearing HEAD `1c61c84b8e89c20caa77da9de186c2941f17f590`; current PR HEAD `5df4a358fe469864cc8fb3c8d57a780ad8c4e8ba` is a docs-only descendant:
+  - Python run [49297317069](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49297317069) — SUCCESS: 2,018 passed, 6 intentional platform/job skips, 101 subtests passed.
+  - Windows run [49297316930](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49297316930) — SUCCESS: PowerShell 5.1 parse and acceptance fixtures, DPAPI, constrained-memory PAPER policy, connector worker OS resource boundaries, adaptive resource sampling, EXE build/smoke, previous-version installer build, upgrade installer build, install/upgrade/launch/health/uninstall and Learning Vault SHA-256 preservation.
+  - EXE CI ZIP artifact ID `16754918758`, 66,009,605 bytes, SHA-256 `c9784e6cf4f8666e99ce4cee4662f4c199fc09c2f4158fcc00c38d73b1f040ba`.
+  - Installer CI ZIP artifact ID `16759685591`, 365,588,466 bytes, SHA-256 `0e23fdb558e29b36cecac745c4c013e8fb25173e2c28a861469551ea27f95da5`. The built installer executable in this PR run had SHA-256 `B846AD398065BC9C537324C22BAB3E496F2A59B2D2EBED621524DCCBF6F94DBF`. These are CI artifacts, not signed releases.
+- The baseline main PAPER smoke remains SUCCESS on main `17a5bc94`, run [49270884336](https://github.com/AndreVazao/VazaoSovereignTrader/actions/runs/49270884336); PR #619 changes the acceptance orchestrator/tests/docs, not the trading engine.
+- `security/snyk`: SUCCESS on current PR HEAD `5df4a358`. Vercel's status is a deployment-rate-limit failure and is not a code test.
+- CodeRabbit accepted the 512 MiB target-hardware preflight adjustment and its documentation correction is complete. All 16 original inline review threads are resolved. No human approval has been submitted. Keep PR #619 Draft.
 - The physical Windows 10 acceptance remains entirely unexecuted. Do not treat hosted CI as physical acceptance.
 
 ### Learning Vault and connectors

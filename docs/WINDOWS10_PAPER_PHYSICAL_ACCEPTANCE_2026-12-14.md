@@ -38,6 +38,8 @@ Expected installer filename from the workflow: `VazaoSovereignTrader-Setup-2026.
 - EXE ZIP artifact is not a substitute for the signed-off installer executable.
 - No release/tag was present at baseline inspection.
 
+**Physical-install source rule:** use only the pinned baseline installer artifact above from main run `49270884265` / SHA `17a5bc94`, not the newer PR #619 CI installer artifact. The PR artifact validates the upgrade workflow; it is not the installer pinned by the physical-acceptance script.
+
 Do not install until the workflow run is completed successfully, the installer artifact belongs to the exact baseline SHA, the exact installer filename is identified, and SHA-256 is recorded independently from the downloaded file. Compare the local hash with the CI-produced hash before execution. If any value is missing or differs, stop (FAIL).
 
 ## First-install acceptance sequence
