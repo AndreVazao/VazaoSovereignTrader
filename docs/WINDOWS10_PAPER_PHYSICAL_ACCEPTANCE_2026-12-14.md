@@ -2,7 +2,7 @@
 
 ## Purpose and authority boundary
 
-This checkpoint prepares the first physical acceptance on the target Windows 10 PC (approximately 3 GB RAM). The only permitted operating mode is PAPER with public/read-only market data. This checkpoint provides no unattended boot execution. This document does not authorize LIVE/REAL, exchange credentials, real orders, transfers, automatic promotion, unattended boot execution, or a merge.
+This checkpoint prepares the first physical acceptance on the target Windows 10 PC (approximately 3 GB RAM). The only permitted operating mode is PAPER with public/read-only market data. This checkpoint provides no unattended boot execution. The Windows workflow is fully green on exact baseline SHA only for the pinned baseline run; that result is not evidence of physical acceptance. This document does not authorize LIVE/REAL, exchange credentials, real orders, transfers, automatic promotion, unattended boot execution, or a merge.
 
 The installer must remain manual-first. The operator may approve one controlled install/start session after the pre-install inventory and backup gates pass. Reboot must leave VST stopped; the operator starts it again explicitly after checking status. Do not add a Windows service, scheduled task, startup folder entry, or restart-on-failure policy during first acceptance.
 
