@@ -185,9 +185,7 @@ def test_real_ccxt_fetch_uses_custom_ca_for_controlled_https_server(monkeypatch,
             {},
             None,
         )
-        import json
-        result = json.loads(response_text)
-        assert result == {"ok": True, "transport": "controlled-https"}
+        assert response_text == {"ok": True, "transport": "controlled-https"}
         assert exchange.session.trust_env is False
         assert exchange.session.verify == str(cert_path.resolve())
     finally:
