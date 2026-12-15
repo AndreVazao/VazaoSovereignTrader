@@ -29,10 +29,15 @@ if (Test-HealthPayload $badMode) { throw 'LIVE health fixture incorrectly accept
 if (Test-HealthPayload $stopped) { throw 'Stopped engine health fixture incorrectly accepted.' }
 if (-not (Test-EngineStoppedHealthPayload $stopped)) { throw 'OFF engine fixture incorrectly rejected.' }
 if (Test-EngineStoppedHealthPayload $goodHealth) { throw 'RUNNING engine incorrectly accepted as stopped.' }
-$goodMarketData = '{"service":"vst_public_market_data","status":"RUNNING","all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}' | ConvertFrom-Json
-$badMarketData = '{"service":"vst_public_market_data","status":"DEGRADED","all_workers_running":false,"all_worker_heartbeats_fresh":false,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}' | ConvertFrom-Json
-if (-not (Test-MarketDataServiceHealthPayload $goodMarketData)) { throw 'Healthy public market-data supervisor fixture rejected.' }
+$script:MarketDataServiceStartedAtMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 1000
+$goodMarketData = ('{"service":"vst_public_market_data","status":"RUNNING","timestamp_ms":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',"all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
+$badMarketData = ('{"service":"vst_public_market_data","status":"DEGRADED","timestamp_ms":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',"all_workers_running":false,"all_worker_heartbeats_fresh":false,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
+$staleMarketData = ('{"service":"vst_public_market_data","status":"RUNNING","timestamp_ms":' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 31000) + ',"all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
+$preStartMarketData = ('{"service":"vst_public_market_data","status":"RUNNING","timestamp_ms":' + ($script:MarketDataServiceStartedAtMs - 1000) + ',"all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
+if (-not (Test-MarketDataServiceHealthPayload $goodMarketData)) { throw 'Healthy, fresh public market-data supervisor fixture rejected.' }
 if (Test-MarketDataServiceHealthPayload $badMarketData) { throw 'Degraded public market-data supervisor fixture incorrectly accepted.' }
+if (Test-MarketDataServiceHealthPayload $staleMarketData) { throw 'Stale supervisor health timestamp was incorrectly accepted.' }
+if (Test-MarketDataServiceHealthPayload $preStartMarketData) { throw 'Pre-start supervisor health timestamp was incorrectly accepted.' }
 
 $nestedCredential = '{"mode":"PAPER","exchanges":{"binance":{"settings":{"api_key":"must-not-pass"}}}}' | ConvertFrom-Json
 $credentialRejected = $false
