@@ -48,7 +48,7 @@ Entry gates and session safeguards documented by the merged orchestrator include
 
 - Physical RAM minimum: 2.5 GiB.
 - Available RAM before installation: at least 512 MiB.
-- During the PAPER session: target available RAM at least 450 MiB; hard failure if below 300 MiB for six consecutive 10-second samples.
+- During the PAPER session: 450 MiB available RAM is a monitoring target, **not a hard stop threshold**. The orchestrator records samples and hard-fails below 300 MiB for six consecutive 10-second samples (60 seconds). The pre-install/post-install gate remains a separate 512 MiB minimum.
 - Backup-volume capacity must cover the source inventory plus 2 GiB; post-install free disk must remain at least 2 GiB.
 - Exact baseline installer provenance and SHA-256 must match the pinned checkpoint.
 - Read-only inventory and verified backup precede installation.
@@ -59,7 +59,7 @@ Entry gates and session safeguards documented by the merged orchestrator include
 - Public Market Data supervisor lifecycle is tested separately from the API host and must report fresh health for the current start.
 - Final state requires engine OFF, zero active VST workers, and no new autostart behavior.
 
-The historical target-PC readings were approximately 656 MB free RAM at idle and 446 MB under load. They are historical observations, not current measurements. The script's sustained-session target is at least 450 MiB available RAM; the prior ~446 MB under-load observation is slightly below that target and suggests the physical run may fail unless the machine has more headroom on the day. Do not lower the threshold simply to force acceptance.
+The historical target-PC readings were approximately 656 MB free RAM at idle and 446 MB under load. They are historical observations, not current measurements. The script records the 450 MiB sustained-session target as an operational objective, but does not fail solely because a sample is below 450 MiB; its hard memory stop is below 300 MiB for six consecutive 10-second samples. The prior ~446 MB under-load observation is slightly below the target, so it warrants close monitoring but is not, by itself, a failed gate. The separate pre-install/post-install floor is 512 MiB. Do not lower either hard gate to force acceptance.
 
 ## Remaining first-install acceptance
 
