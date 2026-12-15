@@ -36,7 +36,7 @@ From Windows run `49342447959`:
 - Installer executable SHA-256 reported by the audit: `3D240AC7DE11BFD65A63802E14AE8B0D383B892ABB83D6B282113B6862953551`
 - Portable EXE artifact ID: `16785960753`
 
-These are CI artifacts, not a signed/public production release. The physical-acceptance orchestrator pins its separately documented baseline installer provenance; do not substitute a newer installer merely because it was built later. Any change to that baseline requires a deliberate, reviewed checkpoint update and matching artifact/hash evidence.
+These are CI artifacts, not a signed/public production release. The merged physical-acceptance script currently pins **baseline commit `17a5bc94017bf7969d2a8dbc34fab7964207d4c8`** and **installer SHA-256 `CC46F47069B30A8BD107CE849C47BDE75A41B0937D01B1426BB80DCBDF2E8C11`**, with filename `VazaoSovereignTrader-Setup-2026.11.1.exe`. These are the #618-era baseline values, not the new installer from run `49342447959`. The script rejects a different baseline SHA, filename or installer hash. Do not substitute the 15 December artifact automatically. Any baseline change requires a deliberate, reviewed checkpoint update, new exact artifact/hash evidence and corresponding orchestrator/test changes.
 
 ## Physical acceptance contract
 
@@ -59,7 +59,7 @@ Entry gates and session safeguards documented by the merged orchestrator include
 - Public Market Data supervisor lifecycle is tested separately from the API host and must report fresh health for the current start.
 - Final state requires engine OFF, zero active VST workers, and no new autostart behavior.
 
-The historical target-PC readings were approximately 656 MB free RAM at idle and 446 MB under load. They are historical observations, not current measurements. The orchestrator's thresholds do not guarantee that the PC will pass.
+The historical target-PC readings were approximately 656 MB free RAM at idle and 446 MB under load. They are historical observations, not current measurements. The script's sustained-session target is at least 450 MiB available RAM; the prior ~446 MB under-load observation is slightly below that target and suggests the physical run may fail unless the machine has more headroom on the day. Do not lower the threshold simply to force acceptance.
 
 ## Remaining first-install acceptance
 
