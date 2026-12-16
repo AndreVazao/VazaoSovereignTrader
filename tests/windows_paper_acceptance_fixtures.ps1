@@ -29,7 +29,7 @@ if (Test-HealthPayload $badMode) { throw 'LIVE health fixture incorrectly accept
 if (Test-HealthPayload $stopped) { throw 'Stopped engine health fixture incorrectly accepted.' }
 if (-not (Test-EngineStoppedHealthPayload $stopped)) { throw 'OFF engine fixture incorrectly rejected.' }
 if (Test-EngineStoppedHealthPayload $goodHealth) { throw 'RUNNING engine incorrectly accepted as stopped.' }
-$script:MarketDataServiceStartedAtMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 1000
+$script:MarketDataServiceStartedAtMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 60000
 $goodMarketData = ('{"service":"vst_public_market_data","status":"RUNNING","timestamp_ms":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',"all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
 $badMarketData = ('{"service":"vst_public_market_data","status":"DEGRADED","timestamp_ms":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',"all_workers_running":false,"all_worker_heartbeats_fresh":false,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
 $staleMarketData = ('{"service":"vst_public_market_data","status":"RUNNING","timestamp_ms":' + ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 31000) + ',"all_workers_running":true,"all_worker_heartbeats_fresh":true,"paper_only":true,"private_account_access":false,"orders_submitted":false,"execution_authorized":false}') | ConvertFrom-Json
