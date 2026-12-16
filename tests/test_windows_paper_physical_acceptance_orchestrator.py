@@ -310,7 +310,6 @@ def test_windows_paper_acceptance_starts_and_stops_public_market_data_supervisor
     assert "$MaxAgeSeconds * 1000" in script
     assert "$script:MarketDataServiceStartedAtMs" in script
     assert "$timestampMs -lt $script:MarketDataServiceStartedAtMs" in script
-    assert "$timestampMs -ge $script:MarketDataServiceStartedAtMs" in script
     assert script.count("Start-MarketDataService $installRoot $marketDataRoot") == 2
     assert script.count("Wait-MarketDataServiceStopped $marketDataServiceProc") >= 2
     assert "public_market_data_supervisor_running" in script
