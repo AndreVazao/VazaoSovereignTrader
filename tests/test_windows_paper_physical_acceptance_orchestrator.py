@@ -305,12 +305,12 @@ def test_windows_paper_acceptance_starts_and_stops_public_market_data_supervisor
     assert "VazaoSovereignTrader-MarketDataService.exe" in script
     assert "market_data_service_health.json" in script
     assert "market_data_health.json" in script
-    assert "$Payload.timestamp_ms" in script
+    assert "$Payload.PSObject.Properties['timestamp_ms']" in script
     assert "$script:MarketDataServiceStartedAtMs" in script
     assert "$MaxAgeSeconds * 1000" in script
     assert "$script:MarketDataServiceStartedAtMs" in script
-    assert "[int64]$payload.timestamp_ms -lt $script:MarketDataServiceStartedAtMs" in script
-    assert "[int64]$payload.timestamp_ms -ge $script:MarketDataServiceStartedAtMs" in script
+    assert "$timestampMs -lt $script:MarketDataServiceStartedAtMs" in script
+    assert "$timestampMs -ge $script:MarketDataServiceStartedAtMs" in script
     assert script.count("Start-MarketDataService $installRoot $marketDataRoot") == 2
     assert script.count("Wait-MarketDataServiceStopped $marketDataServiceProc") >= 2
     assert "public_market_data_supervisor_running" in script
