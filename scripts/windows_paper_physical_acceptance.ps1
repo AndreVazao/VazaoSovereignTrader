@@ -220,8 +220,17 @@ function Test-EngineStoppedHealthPayload($Payload) {
     $engineStatus = [string]$Payload.engine_status
     return ($Payload.engine_running -eq $false -and $engineStatus -ceq 'OFF')
 }
-function Test-MarketDataServiceHealthPayload($Payload) {
-    if ($null -eq $Payload) { return $false }
+function Test-MarketDataServiceHealthPayload($Payload, [int]$MaxAgeSeconds = 30) {
+    if ($null -eq $Payload -or $MaxAgeSeconds -lt 1) { return $false }
+    $timestampProperty = $Payload.PSObject.Properties['timestamp_ms']
+    if ($null -eq $timestampProperty) { return $false }
+    try { $timestampMs = [int64]$timestampProperty.Value } catch { return $false }
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $ageMs = $nowMs - $timestampMs
+    if ($timestampMs -lt $script:MarketDataServiceStartedAtMs -or
+        $ageMs -lt 0 -or $ageMs -gt ([int64]$MaxAgeSeconds * 1000)) {
+        return $false
+    }
     return (
         [string]$Payload.service -ceq 'vst_public_market_data' -and
         [string]$Payload.status -ceq 'RUNNING' -and
