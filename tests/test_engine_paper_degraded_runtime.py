@@ -182,6 +182,26 @@ def test_full_healthy_paper_venues_do_not_force_degraded_entry_hold():
 
 
 
+
+
+def test_paper_market_data_starts_unknown_and_holds_until_first_watchdog():
+    state = RuntimeState()
+    market_data = state.operational["paper_market_data"]
+
+    assert market_data["state"] == "UNKNOWN"
+    assert market_data["action"] == "HOLD_UNTIL_FIRST_WATCHDOG"
+    assert market_data["private_account_access"] is False
+    assert market_data["order_authority"] is False
+
+    engine = _paper_engine({"binance": True, "bingx": True, "coinbase": True, "okx": True})
+    engine.state = state
+    assert engine._paper_degraded_entry_hold() is True
+
+    assert engine._watchdog_gate(engine.exchanges["binance"]) is True
+    assert engine.state.operational["paper_market_data"]["state"] == "HEALTHY"
+    assert engine._paper_degraded_entry_hold() is False
+
+
 def test_paper_engine_routes_symbols_to_their_own_healthy_public_venues():
     engine = _paper_engine({"binance": False, "bingx": True, "coinbase": True, "okx": True})
     engine._paper_exchange_by_symbol = {
