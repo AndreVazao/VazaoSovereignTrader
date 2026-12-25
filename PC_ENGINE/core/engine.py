@@ -1675,9 +1675,9 @@ class SovereignEngine:
             }
             self.state.human_bridge = report
             self.state.operational.update({
-                "human_bridge_state": "DISABLED",
-                "human_bridge_trading_impact": "NONE",
-                "human_bridge_action": "CONTINUE_TRADING",
+                "state": "HEALTHY",
+                "trading_impact": "NONE",
+                "action": "CONTINUE_TRADING",
                 "human_interaction_required": 0,
             })
             return report
@@ -1716,9 +1716,9 @@ class SovereignEngine:
         }
         self.state.human_bridge = payload
         self.state.operational.update({
-            "human_bridge_state": state,
-            "human_bridge_trading_impact": "NONE",
-            "human_bridge_action": action,
+            "state": state,
+            "trading_impact": "NONE",
+            "action": action,
             "human_interaction_required": pending,
         })
         if state != self._human_bridge_operational_last_state:
