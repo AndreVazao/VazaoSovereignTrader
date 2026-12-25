@@ -100,4 +100,4 @@ def test_human_bridge_refresh_preserves_paper_market_data_in_both_configurations
     engine.state.operational["paper_market_data"] = dict(initial_market_data)
     engine.refresh_human_bridge_operational_state(time.time())
     assert engine.state.operational["paper_market_data"] == initial_market_data
-    assert engine.state.operational["human_bridge_state"] == "DISABLED"
+    assert engine.state.operational["state"] == "HEALTHY"
