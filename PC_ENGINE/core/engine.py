@@ -76,7 +76,17 @@ class RuntimeState:
     regimes: Dict[str, str] = field(default_factory=dict)
     watchdog: Dict[str, str | bool | int] = field(default_factory=dict)
     human_bridge: Dict[str, object] = field(default_factory=dict)
-    operational: Dict[str, object] = field(default_factory=dict)
+    operational: Dict[str, object] = field(default_factory=lambda: {
+        "paper_market_data": {
+            "state": "UNKNOWN",
+            "action": "HOLD_UNTIL_FIRST_WATCHDOG",
+            "healthy_venues": [],
+            "unavailable_venues": [],
+            "private_account_access": False,
+            "order_authority": False,
+            "checked_at": None,
+        }
+    })
     health_isolation: Dict[str, object] = field(default_factory=dict)
     preflight: Dict[str, object] = field(default_factory=dict)
     account_reconciliation: Dict[str, object] = field(default_factory=dict)
@@ -1664,7 +1674,12 @@ class SovereignEngine:
                 "safe_state": False,
             }
             self.state.human_bridge = report
-            self.state.operational = {"state": "HEALTHY", "trading_impact": "NONE", "action": "CONTINUE_TRADING"}
+            self.state.operational.update({
+                "state": "HEALTHY",
+                "trading_impact": "NONE",
+                "action": "CONTINUE_TRADING",
+                "human_interaction_required": 0,
+            })
             return report
 
         report = self.human_bridge_watchdog.check(now)
@@ -1700,12 +1715,12 @@ class SovereignEngine:
             "human_interaction_required": pending,
         }
         self.state.human_bridge = payload
-        self.state.operational = {
+        self.state.operational.update({
             "state": state,
             "trading_impact": "NONE",
             "action": action,
             "human_interaction_required": pending,
-        }
+        })
         if state != self._human_bridge_operational_last_state:
             self._human_bridge_operational_last_state = state
             self.log("HUMAN_BRIDGE_OPERATIONAL_STATE", {
@@ -2541,7 +2556,12 @@ class SovereignEngine:
         if str(getattr(self, "mode", "PAPER")).upper() != "PAPER":
             return False
         market_data = dict(getattr(self.state, "operational", {}).get("paper_market_data", {}) or {})
-        return market_data.get("state") == "DEGRADED" and market_data.get("action") == "CONTINUE_PAPER_HOLD"
+        state = str(market_data.get("state", "UNKNOWN")).upper()
+        action = str(market_data.get("action", "HOLD_UNTIL_FIRST_WATCHDOG")).upper()
+        return (
+            (state == "UNKNOWN" and action == "HOLD_UNTIL_FIRST_WATCHDOG")
+            or (state == "DEGRADED" and action == "CONTINUE_PAPER_HOLD")
+        )
 
     def cycle(self) -> None:
         """Run one cycle and publish observer state after all cycle paths return."""
